@@ -4,7 +4,7 @@ import { prisma } from "@cadb/db";
 import { authenticate } from "../../middleware/authenticate.js";
 import type { JwtPayload } from "@cadb/types";
 import { notifyLeaveEvent } from "../../utils/notify/index.js";
-import { getFiscalYear, computeAccrued, computeCarryForward, countLeaveDays, roundDays, IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
+import { getFiscalYear, computeAccrued, computeCarryForward, countLeaveDays, roundDays, IN_FORCE_LEAVE_STATUSES, normaliseWeeklyOff, WEEKDAY_NAMES } from "../../utils/leave.js";
 import { hasPermission, isCustomRole } from "../../utils/permissions.js";
 import { recordAudit, describeEmployee } from "../../utils/auditLog.js";
 import {
@@ -296,14 +296,17 @@ export async function leaveRoutes(fastify: FastifyInstance) {
     if (isHalfDay && fromDate !== toDate) {
       return reply.status(400).send({ success: false, error: "Half-day leave must be for a single day", statusCode: 400 });
     }
-    // Sandwich policy: every calendar day in the span is charged, so a Friday
-    // leave with a Tuesday return costs four days. 0 means the span is nothing
-    // but Sundays — there is no leave to book.
-    const spanDays = countLeaveDays(from, to);
+    // Sandwich policy: every calendar day in the span is charged, so (with a
+    // Sunday off) a Friday leave with a Tuesday return costs four days. The weekly
+    // off is the applicant's own, and is stored on the leave so a later change to
+    // it doesn't re-price this one. 0 means the span is nothing but weekly offs.
+    const applicant = await prisma.employee.findUnique({ where: { id: user.sub }, select: { weeklyOffDay: true } });
+    const weeklyOffDay = normaliseWeeklyOff(applicant?.weeklyOffDay);
+    const spanDays = countLeaveDays(from, to, weeklyOffDay);
     if (spanDays === 0) {
       return reply.status(400).send({
         success: false,
-        error: "Sunday is not a working day — pick a range that includes at least one working day",
+        error: `${WEEKDAY_NAMES[weeklyOffDay]} is your weekly off — pick a range that includes at least one working day`,
         statusCode: 400,
       });
     }
@@ -350,6 +353,7 @@ export async function leaveRoutes(fastify: FastifyInstance) {
           reason,
           status: "PENDING",
           documentUrl,
+          weeklyOffDay,
         },
       }),
       // Only update pending count if a balance record exists
@@ -617,8 +621,12 @@ export async function leaveRoutes(fastify: FastifyInstance) {
     const q = request.query as Record<string, string>;
     const year = q.year ? parseInt(q.year) : getFiscalYear(new Date());
 
-    const { data, lopDays } = await computeLeaveBalances(user.sub, year);
-    return reply.send({ success: true, data, lopDays });
+    const [{ data, lopDays }, me] = await Promise.all([
+      computeLeaveBalances(user.sub, year),
+      prisma.employee.findUnique({ where: { id: user.sub }, select: { weeklyOffDay: true } }),
+    ]);
+    // The apply form previews the charged days with the caller's own weekly off.
+    return reply.send({ success: true, data, lopDays, weeklyOffDay: normaliseWeeklyOff(me?.weeklyOffDay) });
   });
 
   // Another employee's balances, for whoever decides their leave — the reporting
@@ -769,7 +777,7 @@ export async function leaveRoutes(fastify: FastifyInstance) {
     const employeeFilter = seesAll ? undefined : await buildReportingScopeFilter(user.sub);
 
     // The applied range, not the charged span: this answers who is absent, so a
-    // Sunday the payroll rule trims off is still a day they are away. A leave
+    // weekly off the payroll rule trims off is still a day they are away. A leave
     // counts when it overlaps the window at all, not only when it sits inside
     // it — a fortnight's leave that started last week still covers Monday.
     const data = await prisma.leaveApplication.findMany({

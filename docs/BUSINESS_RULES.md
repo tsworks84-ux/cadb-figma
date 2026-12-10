@@ -11,7 +11,11 @@ Code references are relative to `apps/api/src/` unless stated.
 ## 1. Leave
 
 ### 1.1 Calendar and fiscal year
-- The working week is **Monday–Saturday**. Sunday is the weekly off.
+- Each employee has **one weekly off** (`Employee.weeklyOffDay`, 0 = Sunday … 6 = Saturday; default
+  **Sunday**) and works the other six days. HR / Super Admin set it on the employee's Employment details, in
+  the New Employee form, or in bulk from Employees → **Weekly Offs** (each change is audit-logged).
+  The weekly off is stored on every new leave (`LeaveApplication.weeklyOffDay`) when it is applied for, so a
+  later change doesn't re-price leaves already booked; leaves from before v1.33.0 have NULL = Sunday.
 - The leave year is the **fiscal year, 1 April – 31 March** (`getFiscalYear` in `utils/leave.ts`). A leave
   belongs to the fiscal year of its start date.
 
@@ -37,9 +41,11 @@ Figures are rounded to two decimals (`roundDays`) — accrual produces tenths, l
 and floating point otherwise prints 1.7999999999999998. Negative balances are shown as 0.
 
 ### 1.4 Counting days — sandwich policy
-- **Every calendar day between the first and last day is charged**, including a Sunday or holiday in the
-  middle: Friday → Monday is **4 days** (`countLeaveDays`). Sundays at either *end* are trimmed; a range
-  of only Sundays is rejected.
+- **Every calendar day between the first and last day is charged**, including the employee's weekly off or a
+  holiday in the middle: with a Sunday off, Friday → Monday is **4 days** (`countLeaveDays`). The weekly off at
+  either *end* is trimmed; a range of only weekly offs is rejected. LoP month-splitting (`lopDaysInMonth`)
+  uses the weekly off stored on the leave. Comp-off claims flag the work date as a weekly off against the
+  claimant's own weekly off.
 - Half days (first/second half) are 0.5 and must be a single date.
 - The web form previews the count; the server always recomputes it.
 

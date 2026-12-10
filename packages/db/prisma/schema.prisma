@@ -390,6 +390,10 @@ model Employee {
   // Work location
   workLocation String?
 
+  // Weekly off: 0 = Sunday … 6 = Saturday. Drives the sandwich rule in leave
+  // and LoP maths (an off day inside a leave is charged, one at either end isn't).
+  weeklyOffDay Int @default(0)
+
   // Role (stored in DB; no longer derived from employee code prefix)
   role String @default("EMPLOYEE")
 
@@ -661,6 +665,10 @@ model LeaveApplication {
   rejectionNote       String?
   documentUrl         String?
   lopDays             Float       @default(0)
+  // The applicant's weekly off when they applied (0 = Sunday … 6 = Saturday), so a
+  // later change to their weekly off doesn't re-price this leave. NULL = applied
+  // before per-employee weekly offs existed, which means Sunday.
+  weeklyOffDay        Int?
   // Withdrawal trail. A PENDING leave cancels outright; an APPROVED one parks in
   // CANCELLATION_PENDING until the approver decides.
   cancelReason        String?

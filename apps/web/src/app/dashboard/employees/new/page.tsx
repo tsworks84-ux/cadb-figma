@@ -630,6 +630,7 @@ export default function NewEmployeePage() {
   const designationId  = watch("designationId");
   const joiningDate    = watch("joiningDate");
   const [workLocation, setWorkLocation] = useState("");
+  const [weeklyOffDay, setWeeklyOffDay] = useState(0); // 0 = Sunday … 6 = Saturday
 
   const { data: departments } = useQuery({ queryKey: ["departments"], queryFn: () => api.get("/api/v1/departments").then((r) => r.data.data), staleTime: Infinity });
   const { data: designations } = useQuery({ queryKey: ["designations"], queryFn: () => api.get("/api/v1/designations").then((r) => r.data.data), staleTime: Infinity });
@@ -716,7 +717,7 @@ export default function NewEmployeePage() {
         personalPhone: data.personalPhone, departmentId: data.departmentId, designationId: data.designationId,
         reportingToId: data.reportingToId || undefined, employmentType: data.employmentType,
         joiningDate: data.joiningDate, role: data.role, initialPassword: data.initialPassword || undefined,
-        workLocation: workLocation || undefined,
+        workLocation: workLocation || undefined, weeklyOffDay,
       });
       const emp = empRes.data.data;
       const config = buildSalaryConfig();
@@ -771,7 +772,7 @@ export default function NewEmployeePage() {
         personalPhone: data.personalPhone, departmentId: data.departmentId, designationId: data.designationId,
         reportingToId: data.reportingToId || undefined, employmentType: data.employmentType,
         joiningDate: data.joiningDate, role: data.role, workLocation: workLocation || undefined,
-        isDraft: true,
+        weeklyOffDay, isDraft: true,
       });
       return empRes.data.data;
     },
@@ -1105,6 +1106,15 @@ export default function NewEmployeePage() {
                             <option key={loc.id} value={loc.name}>{loc.name}</option>
                           ))}
                         </SelectEl>
+                      </div>
+                      <div>
+                        <Label>Weekly off</Label>
+                        <SelectEl value={String(weeklyOffDay)} onChange={(e) => setWeeklyOffDay(Number(e.target.value))}>
+                          {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => (
+                            <option key={d} value={String(i)}>{d}</option>
+                          ))}
+                        </SelectEl>
+                        <p className="text-xs text-gray-400 mt-1">Used for leave and LoP: a weekly off inside a leave is charged, one at either end isn&apos;t.</p>
                       </div>
                     </div>
                   </div>

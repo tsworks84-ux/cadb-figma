@@ -33,34 +33,44 @@ function utcDay(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
-function isSunday(dayMs: number): boolean {
-  return new Date(dayMs).getUTCDay() === 0;
+export const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+/** A stored weekly off, defaulting to Sunday when absent or out of range (legacy rows). */
+export function normaliseWeeklyOff(day: number | null | undefined): number {
+  return Number.isInteger(day) && (day as number) >= 0 && (day as number) <= 6 ? (day as number) : 0;
+}
+
+function isOffDay(dayMs: number, offDay: number): boolean {
+  return new Date(dayMs).getUTCDay() === offDay;
 }
 
 /**
  * The stretch of days a leave actually charges, as UTC-midnight bounds.
  *
- * The office works Monday–Saturday, and the sandwich rule charges any
- * non-working day that falls *inside* a leave span: leave from Friday with a
- * return on Tuesday is four days (Fri, Sat, Sun, Mon), not two. Since Saturday
- * is an ordinary working day and a sandwiched Sunday is charged, every calendar
- * day between the bounds counts.
+ * Each employee has one weekly off (`offDay`, 0 = Sunday … 6 = Saturday; Sunday
+ * unless HR sets otherwise) and works the other six days. The sandwich rule
+ * charges a weekly off that falls *inside* a leave span: with a Sunday off, leave
+ * from Friday with a return on Tuesday is four days (Fri, Sat, Sun, Mon), not
+ * two. So every calendar day between the bounds counts.
  *
- * Sundays at the ends are trimmed — nobody works a Sunday, so a range that
- * opens or closes on one isn't charged for it. A range of nothing but Sundays
- * charges nothing at all, which is `null` here and a rejection at the callers.
+ * The weekly off at either end is trimmed: nobody works it, so a range that opens
+ * or closes on one isn't charged for it. A range made only of weekly offs charges
+ * nothing at all, which is `null` here and a rejection at the callers.
  */
-function chargedSpan(from: Date, to: Date): { start: number; end: number } | null {
+function chargedSpan(from: Date, to: Date, offDay: number): { start: number; end: number } | null {
   let start = utcDay(from);
   let end   = utcDay(to);
-  while (start <= end && isSunday(start)) start += MS_PER_DAY;
-  while (end >= start && isSunday(end))   end -= MS_PER_DAY;
+  while (start <= end && isOffDay(start, offDay)) start += MS_PER_DAY;
+  while (end >= start && isOffDay(end, offDay))   end -= MS_PER_DAY;
   return start > end ? null : { start, end };
 }
 
-/** Days charged for a leave running `from` … `to`, both ends inclusive. */
-export function countLeaveDays(from: Date, to: Date): number {
-  const span = chargedSpan(from, to);
+/**
+ * Days charged for a leave running `from` … `to`, both ends inclusive, for an
+ * employee whose weekly off is `offDay` (default Sunday).
+ */
+export function countLeaveDays(from: Date, to: Date, offDay = 0): number {
+  const span = chargedSpan(from, to, normaliseWeeklyOff(offDay));
   return span ? Math.round((span.end - span.start) / MS_PER_DAY) + 1 : 0;
 }
 
@@ -89,9 +99,10 @@ export function daysInMonth(year: number, month: number): number {
  * in full and the third at a half.
  *
  * A leave straddling a month boundary is therefore split at that boundary. Only
- * the outer ends of the leave get the Sunday trim — a month boundary is not an
- * end of the leave, so a Sunday sitting on it is sandwiched and charged like any
- * other day.
+ * the outer ends of the leave get the weekly-off trim — a month boundary is not
+ * an end of the leave, so a weekly off sitting on it is sandwiched and charged
+ * like any other day. `offDay` is the weekly off stored on the leave (NULL on
+ * leaves from before per-employee weekly offs, meaning Sunday).
  */
 export function lopDaysInMonth(
   from: Date,
@@ -99,8 +110,9 @@ export function lopDaysInMonth(
   lopDays: number,
   year: number,
   month: number,
+  offDay: number | null = 0,
 ): number {
-  const span = chargedSpan(from, to);
+  const span = chargedSpan(from, to, normaliseWeeklyOff(offDay));
   if (!span || lopDays <= 0) return 0;
 
   const monthStart = Date.UTC(year, month - 1, 1);

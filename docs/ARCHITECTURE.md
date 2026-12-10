@@ -68,7 +68,7 @@ Business rules are implemented once here and called from routes. Change the rule
 
 | File | Responsibility |
 |---|---|
-| `leave.ts` | fiscal year (Apr–Mar), monthly accrual with joining-date pro-rata, carry-forward, sandwich day count, LoP split by month, `roundDays`, in-force statuses |
+| `leave.ts` | fiscal year (Apr–Mar), monthly accrual with joining-date pro-rata, carry-forward, sandwich day count per employee weekly off, LoP split by month, `roundDays`, in-force statuses |
 | `orgHierarchy.ts` | immediate supervisor, department head, reporting-scope filters |
 | `permissions.ts` | permission-matrix checks (`hasPermission`, `requirePermission`, academics helpers) |
 | `notify/` | notification events, templates, outbox `enqueue()`, `dispatcher.ts` |

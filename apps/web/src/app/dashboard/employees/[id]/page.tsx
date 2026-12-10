@@ -23,6 +23,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
 // ─── Tab config ─────────────────────────────────────────────────────────────
 
 // Build a user-friendly message from a failed upload Response. Guards against non-JSON
@@ -3596,6 +3598,7 @@ function EditEmploymentInlineForm({
     departmentId:     emp.departmentId ?? "",
     reportingToId:    emp.reportingTo?.id ?? "",
     workLocation:     emp.workLocation ?? "",
+    weeklyOffDay:     String(emp.weeklyOffDay ?? 0),
   });
 
   const mutation = useMutation({
@@ -3609,12 +3612,14 @@ function EditEmploymentInlineForm({
         departmentId:     form.departmentId || undefined,
         reportingToId:    form.reportingToId || null,
         workLocation:     form.workLocation || null,
+        weeklyOffDay:     Number(form.weeklyOffDay),
       };
       return api.patch(`/api/v1/employees/${employeeId}`, payload);
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["employee", employeeId] });
       await qc.invalidateQueries({ queryKey: ["employees"] });
+      await qc.invalidateQueries({ queryKey: ["my-leave-balances"] });
       toast.success("Employment details updated");
       onClose();
     },
@@ -3666,6 +3671,9 @@ function EditEmploymentInlineForm({
         <EmpFSelect label="Work Location" value={form.workLocation} onChange={(e) => setForm({ ...form, workLocation: e.target.value })}>
           <option value="">— None —</option>
           {workLocations.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}
+        </EmpFSelect>
+        <EmpFSelect label="Weekly Off" value={form.weeklyOffDay} onChange={(e) => setForm({ ...form, weeklyOffDay: e.target.value })}>
+          {WEEKDAY_NAMES.map((d, i) => <option key={d} value={String(i)}>{d}</option>)}
         </EmpFSelect>
       </div>
       <div className="flex gap-3 pt-2 border-t border-gray-100">
@@ -4421,6 +4429,7 @@ export default function EmployeeDetailPage() {
                 <Field label="Department" value={emp.department?.name} />
                 <Field label="Reporting To" value={emp.reportingTo ? `${emp.reportingTo.firstName} ${emp.reportingTo.lastName}` : null} />
                 <Field label="Work Location" value={(emp as any).workLocation} />
+                <Field label="Weekly Off" value={WEEKDAY_NAMES[(emp as any).weeklyOffDay ?? 0]} />
               </div>
               )}
             </div>
@@ -4818,6 +4827,7 @@ export default function EmployeeDetailPage() {
                 <Field label="Department" value={emp.department?.name} />
                 <Field label="Reporting To" value={emp.reportingTo ? `${emp.reportingTo.firstName} ${emp.reportingTo.lastName}` : null} />
                 <Field label="Work Location" value={(emp as any).workLocation} />
+                <Field label="Weekly Off" value={WEEKDAY_NAMES[(emp as any).weeklyOffDay ?? 0]} />
               </div>
               )}
             </div>

@@ -6,6 +6,7 @@ minor = new capability, patch = fix.
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.33.0 | 2026-12-10 | Per-employee weekly off (any day, default Sunday): set on the employee, in New Employee, or in bulk from Employees → Weekly Offs; leave days, the sandwich rule, LoP month split and comp-off weekly-off checks follow each person's own weekly off (stored on each new leave) |
 | v1.32.1 | 2026-12-10 | Exam setter/reviewer/evaluator pickers list the subject's teachers first, then all other staff (faculty not yet on a batch, e.g. Chemistry, were missing); claims report shows both Date of Claim and Date of Submission |
 | v1.32.0 | 2026-11-27 | Vendor management: vendor onboarding with approval and KYC documents (bank-detail changes need re-approval); vendor payment requests → approval by the designated authority → Accounts records payments (transaction ref, amount, TDS, mode, date), part payments, Excel export; new VENDORS / VENDOR_PAYMENTS permission modules (Super Admin only by default) |
 | v1.31.1 | 2026-11-26 | Marks entry: student names no longer scroll over the column titles; Exam Code optional and can repeat across exams; exam start/end times in 5-minute steps |

@@ -85,6 +85,8 @@ interface LeaveBalance {
 interface LeaveBalancesResponse {
   data:    LeaveBalance[];
   lopDays: number;
+  /** The caller's weekly off, 0 = Sunday … 6 = Saturday. */
+  weeklyOffDay: number;
 }
 
 interface LeaveApplication {
@@ -128,32 +130,34 @@ function fmtDayName(iso: string) {
 
 const MS_PER_DAY = 86_400_000;
 
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
 /**
  * The span charged for a leave running `from` … `to`, both ends inclusive: total
- * days, plus how many of them are Sundays the sandwich rule pulled in (the
- * apply form explains that second number). Mirrors `countLeaveDays` in the API
- * (apps/api/src/utils/leave.ts) — this only previews what the server will store.
+ * days, plus how many of them are the employee's weekly off that the sandwich
+ * rule pulled in (the apply form explains that second number). Mirrors
+ * `countLeaveDays` in the API (apps/api/src/utils/leave.ts) — this only previews
+ * what the server will store.
  *
- * The office works Monday–Saturday and the sandwich rule charges non-working
- * days that fall inside a leave span, so every calendar day in the range counts.
- * Sundays at the ends are trimmed — nobody works a Sunday, so a range that
- * opens or closes on one isn't charged for it.
+ * Each employee has one weekly off (`offDay`, 0 = Sunday … 6 = Saturday) and the
+ * sandwich rule charges a weekly off that falls inside a leave span, so every
+ * calendar day in the range counts. The weekly off at either end is trimmed.
  *
  * Date inputs give `YYYY-MM-DD`, which parses to UTC midnight, hence the UTC
  * accessors: `getDay()` would report the previous day in a negative-offset zone.
  */
-function chargedSpan(from: Date, to: Date) {
+function chargedSpan(from: Date, to: Date, offDay = 0) {
   let start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
   let end   = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
-  while (start <= end && new Date(start).getUTCDay() === 0) start += MS_PER_DAY;
-  while (end >= start && new Date(end).getUTCDay() === 0) end -= MS_PER_DAY;
-  if (start > end) return { start: 0, end: 0, days: 0, sundays: 0 };
+  while (start <= end && new Date(start).getUTCDay() === offDay) start += MS_PER_DAY;
+  while (end >= start && new Date(end).getUTCDay() === offDay) end -= MS_PER_DAY;
+  if (start > end) return { start: 0, end: 0, days: 0, offDays: 0 };
 
-  let sundays = 0;
+  let offDays = 0;
   for (let cur = start; cur <= end; cur += MS_PER_DAY) {
-    if (new Date(cur).getUTCDay() === 0) sundays++;
+    if (new Date(cur).getUTCDay() === offDay) offDays++;
   }
-  return { start, end, days: Math.round((end - start) / MS_PER_DAY) + 1, sundays };
+  return { start, end, days: Math.round((end - start) / MS_PER_DAY) + 1, offDays };
 }
 
 /**
@@ -161,8 +165,8 @@ function chargedSpan(from: Date, to: Date) {
  * from the last day of the leave, so an approver marking 3 of 5 days needs to see
  * *which* three. Mirrors `lopDaysInMonth` in apps/api/src/utils/leave.ts.
  */
-function lopDayLabels(fromIso: string, toIso: string, lopDays: number): string[] {
-  const span = chargedSpan(new Date(fromIso), new Date(toIso));
+function lopDayLabels(fromIso: string, toIso: string, lopDays: number, offDay = 0): string[] {
+  const span = chargedSpan(new Date(fromIso), new Date(toIso), offDay);
   if (!span.days || lopDays <= 0) return [];
 
   const labels: string[] = [];
@@ -538,7 +542,7 @@ function HolidayCalendarModal({ onClose }: { onClose: () => void }) {
 
 // ── Apply Leave Modal ─────────────────────────────────────────────────────────
 
-function ApplyLeaveModal({ balances, onClose }: { balances: LeaveBalance[]; onClose: () => void }) {
+function ApplyLeaveModal({ balances, weeklyOffDay, onClose }: { balances: LeaveBalance[]; weeklyOffDay: number; onClose: () => void }) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
       <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
@@ -549,7 +553,7 @@ function ApplyLeaveModal({ balances, onClose }: { balances: LeaveBalance[]; onCl
           </button>
         </div>
         <div className="p-6">
-          <ApplyForm balances={balances} onSuccess={onClose} />
+          <ApplyForm balances={balances} weeklyOffDay={weeklyOffDay} onSuccess={onClose} />
         </div>
       </div>
     </div>
@@ -591,8 +595,9 @@ function ReviewLeaveModal({
   }, [lop]);
 
   const lopDates = useMemo(
-    () => lopDayLabels(leave.fromDate, leave.toDate, lopDays),
-    [leave.fromDate, leave.toDate, lopDays],
+    // The weekly off stored on the leave; older leaves have none, meaning Sunday.
+    () => lopDayLabels(leave.fromDate, leave.toDate, lopDays, leave.weeklyOffDay ?? 0),
+    [leave.fromDate, leave.toDate, lopDays, leave.weeklyOffDay],
   );
 
   function handleSubmit() {
@@ -1094,9 +1099,12 @@ interface ApplyFormState {
 
 function ApplyForm({
   balances,
+  weeklyOffDay,
   onSuccess,
 }: {
   balances: LeaveBalance[];
+  /** The applicant's weekly off, 0 = Sunday … 6 = Saturday. */
+  weeklyOffDay: number;
   onSuccess: () => void;
 }) {
   const [form, setForm] = useState<ApplyFormState>({
@@ -1118,23 +1126,24 @@ function ApplyForm({
   const isHalfDay = form.duration !== "FULL";
   const effectiveTo = isHalfDay ? form.fromDate : form.toDate;
 
-  // Sandwich policy: every day in the span is charged, Sundays included, so this
-  // preview is a plain calendar count. 0 days means the range is all Sundays —
-  // the server rejects that, and `onlySundays` says so before they submit.
-  const { previewDays, sundayCount, onlySundays } = useMemo(() => {
-    const empty = { previewDays: 0, sundayCount: 0, onlySundays: false };
+  // Sandwich policy: every day in the span is charged, the applicant's weekly off
+  // included, so this preview is a plain calendar count. 0 days means the range is
+  // all weekly offs — the server rejects that, and `onlyOffDays` says so first.
+  const offDayName = WEEKDAY_NAMES[weeklyOffDay] ?? "Sunday";
+  const { previewDays, offDayCount, onlyOffDays } = useMemo(() => {
+    const empty = { previewDays: 0, offDayCount: 0, onlyOffDays: false };
     if (!form.fromDate) return empty;
     const from = new Date(form.fromDate);
     if (isHalfDay) {
-      const ok = chargedSpan(from, from).days > 0;
-      return { previewDays: ok ? 0.5 : 0, sundayCount: 0, onlySundays: !ok };
+      const ok = chargedSpan(from, from, weeklyOffDay).days > 0;
+      return { previewDays: ok ? 0.5 : 0, offDayCount: 0, onlyOffDays: !ok };
     }
     if (!form.toDate) return empty;
     const to = new Date(form.toDate);
     if (from > to) return empty;
-    const span = chargedSpan(from, to);
-    return { previewDays: span.days, sundayCount: span.sundays, onlySundays: span.days === 0 };
-  }, [form.fromDate, form.toDate, form.duration]);
+    const span = chargedSpan(from, to, weeklyOffDay);
+    return { previewDays: span.days, offDayCount: span.offDays, onlyOffDays: span.days === 0 };
+  }, [form.fromDate, form.toDate, form.duration, weeklyOffDay]);
 
   const selectedBalance = balances.find((b) => b.leaveType === form.leaveType);
   const isInsufficient = !!selectedBalance && previewDays > 0 && previewDays > selectedBalance.balance;
@@ -1318,12 +1327,12 @@ function ApplyForm({
           onChange={(e) => { const f = e.target.files?.[0]; if (f) setAttachedFile(f); e.target.value = ""; }}
         />
 
-        {/* A range of nothing but Sundays has no leave in it — the server says no too */}
-        {onlySundays && (
+        {/* A range of nothing but weekly offs has no leave in it — the server says no too */}
+        {onlyOffDays && (
           <div className="flex items-start gap-2.5 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
             <AlertTriangle className="h-4 w-4 text-orange-500 shrink-0 mt-0.5" />
             <p className="text-xs text-orange-700">
-              Sunday is not a working day. Pick a range that includes at least one working day (Monday–Saturday).
+              {offDayName} is your weekly off. Pick a range that includes at least one working day.
             </p>
           </div>
         )}
@@ -1346,12 +1355,12 @@ function ApplyForm({
                 </p>
               </div>
             </div>
-            {sundayCount > 0 && (
+            {offDayCount > 0 && (
               <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3">
                 <Info className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
                 <p className="text-xs text-blue-700">
-                  Includes {sundayCount} Sunday{sundayCount === 1 ? "" : "s"} under the sandwich policy — a
-                  non-working day that falls inside a leave span is counted. Working days are Monday–Saturday.
+                  Includes {offDayCount} {offDayName}{offDayCount === 1 ? "" : "s"} (your weekly off) under the sandwich
+                  policy — a weekly off that falls inside a leave span is counted.
                 </p>
               </div>
             )}
@@ -1401,7 +1410,7 @@ function ApplyForm({
 
 /**
  * Compensatory offs: the day-back an employee earns by working a day they were
- * not due to work — a Sunday under the Mon–Sat week, a declared holiday, an
+ * not due to work — their weekly off (Sunday unless HR set another day), a declared holiday, an
  * exam duty. Nothing is credited until the supervisor approves; approval moves
  * the days into the Comp-off leave balance, which is then spent through the
  * ordinary Apply for Leave flow.
@@ -1438,6 +1447,8 @@ function dayContext(r: CompOffRequest) {
 
 function ClaimCompOffModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+  // The claimant's own weekly off, from the balances the page already loaded.
+  const weeklyOffDay = queryClient.getQueryData<LeaveBalancesResponse>(["my-leave-balances"])?.weeklyOffDay ?? 0;
   const [workDate, setWorkDate] = useState("");
   const [days, setDays] = useState<0.5 | 1>(1);
   const [reason, setReason] = useState("");
@@ -1454,8 +1465,8 @@ function ClaimCompOffModal({ onClose }: { onClose: () => void }) {
     if (!workDate) return null;
     const d = new Date(`${workDate}T00:00:00.000Z`);
     const name = d.toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
-    return { name, isSunday: d.getUTCDay() === 0 };
-  }, [workDate]);
+    return { name, isOffDay: d.getUTCDay() === weeklyOffDay };
+  }, [workDate, weeklyOffDay]);
 
   const claimMut = useMutation({
     mutationFn: () => api.post("/api/v1/comp-off", { workDate, days, reason: reason.trim() }),
@@ -1499,8 +1510,8 @@ function ClaimCompOffModal({ onClose }: { onClose: () => void }) {
                 className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               {weekdayHint && (
-                <p className={`text-xs mt-1.5 ${weekdayHint.isSunday ? "text-green-600" : "text-gray-400"}`}>
-                  {weekdayHint.name}{weekdayHint.isSunday ? " — your weekly off" : ""}
+                <p className={`text-xs mt-1.5 ${weekdayHint.isOffDay ? "text-green-600" : "text-gray-400"}`}>
+                  {weekdayHint.name}{weekdayHint.isOffDay ? " — your weekly off" : ""}
                 </p>
               )}
             </div>
@@ -2223,7 +2234,7 @@ function CurrentRequest({ leaves }: { leaves: LeaveApplication[] }) {
 
 // ── Policy Snapshot ───────────────────────────────────────────────────────────
 
-function PolicySnapshot({ balances }: { balances: LeaveBalance[] }) {
+function PolicySnapshot({ balances, weeklyOffDay }: { balances: LeaveBalance[]; weeklyOffDay: number }) {
   const shown = balances.filter((b) => b.allocated > 0).slice(0, 4);
 
   return (
@@ -2250,8 +2261,9 @@ function PolicySnapshot({ balances }: { balances: LeaveBalance[] }) {
       <div className="mt-4 pt-4 border-t border-gray-100 flex items-start gap-2">
         <Info className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
         <p className="text-xs text-gray-500">
-          Working days are Monday–Saturday. Sandwich policy: every day between the first and last
-          day of your leave is counted, so Friday to Monday is four days.
+          Your weekly off is {WEEKDAY_NAMES[weeklyOffDay] ?? "Sunday"}; the other six days are working days.
+          Sandwich policy: every day between the first and last day of your leave is counted, so a leave
+          that spans your weekly off is charged for it too.
         </p>
       </div>
     </div>
@@ -3077,6 +3089,7 @@ type PendingLeave = {
   createdAt?: string;
   documentUrl?: string;
   cancelReason?: string | null;
+  weeklyOffDay?: number | null;
   employee: { id: string; employeeCode?: string; firstName: string; lastName: string; department: { name: string } | null };
 };
 
@@ -3118,7 +3131,7 @@ export default function LeavesPage() {
 
   const { data: balancesResp } = useQuery<LeaveBalancesResponse>({
     queryKey: ["my-leave-balances"],
-    queryFn: () => api.get("/api/v1/leaves/balances").then((r) => ({ data: r.data.data, lopDays: r.data.lopDays ?? 0 })),
+    queryFn: () => api.get("/api/v1/leaves/balances").then((r) => ({ data: r.data.data, lopDays: r.data.lopDays ?? 0, weeklyOffDay: r.data.weeklyOffDay ?? 0 })),
     // Balances are auto-provisioned server-side on first access; always refetch on
     // mount so a stale (pre-provision) empty result isn't shown until a hard reload.
     staleTime: 0,
@@ -3126,6 +3139,7 @@ export default function LeavesPage() {
   });
   const balances = balancesResp?.data ?? [];
   const lopDays  = balancesResp?.lopDays ?? 0;
+  const weeklyOffDay = balancesResp?.weeklyOffDay ?? 0;
 
   const { data: leaves = [] } = useQuery<LeaveApplication[]>({
     queryKey: ["my-leaves"],
@@ -3243,7 +3257,7 @@ export default function LeavesPage() {
           {/* Sidebar */}
           <div className="space-y-4">
             <CurrentRequest leaves={leaves} />
-            <PolicySnapshot balances={balances} />
+            <PolicySnapshot balances={balances} weeklyOffDay={weeklyOffDay} />
           </div>
         </div>
       )}
@@ -3273,6 +3287,7 @@ export default function LeavesPage() {
       {showApplyLeave && (
         <ApplyLeaveModal
           balances={balances}
+          weeklyOffDay={weeklyOffDay}
           onClose={() => { setShowApplyLeave(false); invalidateLeaves(); }}
         />
       )}

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate } from "../../middleware/authenticate.js";
 import type { JwtPayload } from "@cadb/types";
-import { getFiscalYear } from "../../utils/leave.js";
+import { getFiscalYear, normaliseWeeklyOff, WEEKDAY_NAMES } from "../../utils/leave.js";
 import { hasPermission, isCustomRole } from "../../utils/permissions.js";
 import { notifyCompOffEvent } from "../../utils/notify/index.js";
 import {
@@ -67,25 +67,32 @@ const employeeSelect = {
   department: { select: { name: true } },
 } as const;
 
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEKDAYS = WEEKDAY_NAMES;
 
 /**
  * Annotate rows with what the work date actually was, so nobody has to work it
- * out from a raw timestamp: the weekday, whether it was a Sunday (the standing
- * weekly off for the Mon–Sat week), and the name of any declared holiday it
- * fell on. One holiday query covers the whole list.
+ * out from a raw timestamp: the weekday, whether it was that employee's own
+ * weekly off (Employee.weeklyOffDay, Sunday unless HR set another day), and the
+ * name of any declared holiday it fell on. One query each covers the whole list.
  */
-async function withDayContext<T extends { workDate: Date }>(rows: T[]) {
+async function withDayContext<T extends { workDate: Date; employeeId: string }>(rows: T[]) {
   if (rows.length === 0) return [];
 
   const dates = rows.map((r) => r.workDate.getTime());
-  const holidays = await prisma.holiday.findMany({
-    where: {
-      fromDate: { lte: new Date(Math.max(...dates)) },
-      toDate:   { gte: new Date(Math.min(...dates)) },
-    },
-    select: { name: true, fromDate: true, toDate: true },
-  });
+  const [holidays, emps] = await Promise.all([
+    prisma.holiday.findMany({
+      where: {
+        fromDate: { lte: new Date(Math.max(...dates)) },
+        toDate:   { gte: new Date(Math.min(...dates)) },
+      },
+      select: { name: true, fromDate: true, toDate: true },
+    }),
+    prisma.employee.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.employeeId))] } },
+      select: { id: true, weeklyOffDay: true },
+    }),
+  ]);
+  const offDayOf = new Map(emps.map((e) => [e.id, normaliseWeeklyOff(e.weeklyOffDay)]));
 
   return rows.map((r) => {
     const day = r.workDate.getTime();
@@ -93,7 +100,7 @@ async function withDayContext<T extends { workDate: Date }>(rows: T[]) {
     return {
       ...r,
       weekday: WEEKDAYS[r.workDate.getUTCDay()],
-      isWeeklyOff: r.workDate.getUTCDay() === 0,
+      isWeeklyOff: r.workDate.getUTCDay() === (offDayOf.get(r.employeeId) ?? 0),
       holidayName: holiday?.name ?? null,
     };
   });

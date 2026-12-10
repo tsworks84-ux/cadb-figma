@@ -11,6 +11,7 @@ import type { EmployeeListItem } from "@cadb/types";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/auth";
 import { usePermissions } from "@/hooks/usePermissions";
+import { WeeklyOffsModal } from "@/components/employees/WeeklyOffsModal";
 
 // ── Stat card drill-down ──────────────────────────────────────────────────────
 
@@ -408,6 +409,7 @@ export default function EmployeesPage() {
   const canViewAllLeaves = permissions.EMP_ALL_LEAVES?.canView ?? false;
   const canViewAllClaims = permissions.EMP_ALL_CLAIMS?.canView ?? false;
   const hasHeaderActions = isAdmin || canViewAllLeaves || canViewAllClaims;
+  const [showWeeklyOffs, setShowWeeklyOffs] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -592,6 +594,7 @@ export default function EmployeesPage() {
           onClose={() => setStatDetail(null)}
         />
       )}
+      {showWeeklyOffs && <WeeklyOffsModal onClose={() => setShowWeeklyOffs(false)} />}
       {rowMenu && (
         <RowMenu
           emp={rowMenu.emp}
@@ -636,6 +639,12 @@ export default function EmployeesPage() {
                 </button>
                 <button className="px-3 py-2 border border-gray-200 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2">
                   <Download className="h-4 w-4" /> <span className="hidden sm:inline">Export</span>
+                </button>
+                <button
+                  onClick={() => setShowWeeklyOffs(true)}
+                  className="px-3 py-2 border border-gray-200 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                >
+                  <CalendarOff className="h-4 w-4" /> Weekly Offs
                 </button>
               </>
             )}

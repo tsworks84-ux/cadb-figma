@@ -630,7 +630,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
           fromDate: { lte: new Date(Date.UTC(year, month, 0)) },
           toDate:   { gte: new Date(Date.UTC(year, month - 1, 1)) },
         },
-        select: { employeeId: true, fromDate: true, toDate: true, lopDays: true },
+        select: { employeeId: true, fromDate: true, toDate: true, lopDays: true, weeklyOffDay: true },
       }),
 
       // Approved / paid claims in this month
@@ -671,7 +671,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
     // 31 Jan, leaving the first two days of the leave paid.
     const lopByEmp: Record<string, number> = {};
     for (const lv of lopLeaves) {
-      const days = lopDaysInMonth(lv.fromDate, lv.toDate, lv.lopDays, year, month);
+      const days = lopDaysInMonth(lv.fromDate, lv.toDate, lv.lopDays, year, month, lv.weeklyOffDay);
       if (days > 0) lopByEmp[lv.employeeId] = (lopByEmp[lv.employeeId] ?? 0) + days;
     }
 

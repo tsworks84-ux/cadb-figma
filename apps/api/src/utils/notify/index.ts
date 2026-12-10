@@ -1,5 +1,6 @@
 import { prisma } from "@cadb/db";
 import { whatsappNumberFor } from "../phone.js";
+import { normaliseWeeklyOff, WEEKDAY_NAMES } from "../leave.js";
 import {
   resolveApprovalRecipients, resolveSelfRecipient, resolveEveryoneElse, type Recipient,
 } from "./recipients.js";
@@ -86,15 +87,15 @@ type CompOffLike = {
   approverId?: string | null;
 };
 
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export async function notifyCompOffEvent(event: NotifyEvent, compOff: CompOffLike, opts?: NotifyOptions): Promise<void> {
   // The weekday is the whole point of the notice — an approver deciding whether
   // a day was really an off day needs to see "Sunday", not a date they have to
   // look up. Read in UTC: comp-off dates are stored at UTC midnight, and local
   // accessors report the previous day west of Greenwich.
-  const weekday = WEEKDAYS[compOff.workDate.getUTCDay()];
-  const isWeeklyOff = compOff.workDate.getUTCDay() === 0;
+  const weekday = WEEKDAY_NAMES[compOff.workDate.getUTCDay()];
+  const emp = await prisma.employee.findUnique({ where: { id: compOff.employeeId }, select: { weeklyOffDay: true } });
+  const isWeeklyOff = compOff.workDate.getUTCDay() === normaliseWeeklyOff(emp?.weeklyOffDay);
 
   await enqueue(event, {
     ...opts,
