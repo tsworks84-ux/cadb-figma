@@ -109,7 +109,7 @@ while deciding.
 ## 3. Claims (reimbursements)
 - Lifecycle: **DRAFT → SUBMITTED → APPROVED / REJECTED → PAID**, with withdrawal via
   `CANCELLATION_PENDING` → `CANCELLED`. A draft is private; notifications fire on submit, not create.
-- **Expense date** (the day the money was spent) is required on new claims and cannot be in the future
+- **Expense date** (the day the money was spent) is required on new claims and cannot be in the future. The MIS claims report shows both the Date of Claim (expense date) and the Date of Submission
   (IST). It is separate from the filed date.
 - **Reviewing and paying:** Super Admin, HR Admin, or a role holding `EMP_ALL_CLAIMS` approve. A note is
   required to **reject**, optional to approve. **Cancellation requests** are decided by SA/HR only.
@@ -168,7 +168,8 @@ computes the preview. Deleting can target one class or the series.
   Examinations, Examination Executive, and per-subject setter / reviewer / evaluator (`ExamSubjectTeam`, keyed by
   paper × subject slot). Rules live in `utils/examTracking.ts`.
 - **Setter ≠ reviewer** for the same paper: blocked in the setup form, on save, and when reassigning either stage.
-  Setter, reviewer and evaluator pickers list only that subject's faculty.
+  Setter, reviewer and evaluator pickers list that subject's faculty (batch teachers + head) first, then all other
+  on-staff employees, so faculty not yet mapped to a batch can still be assigned.
 - **Mode:** Pen & paper, Online (Learnyst), or **Hybrid** (both: a printed paper and a Learnyst test). A stage
   template tagged with a mode applies only to that mode; Hybrid gets the printing *and* Learnyst stages.
 - Setting up an exam snapshots the type's stage templates (16 by default) into `ExamStage` rows. Planned date =

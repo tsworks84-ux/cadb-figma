@@ -237,7 +237,7 @@ function SetupCard({ exam, subjectLabel, onSaved }: { exam: ExamDetail; subjectL
         <div className="space-y-2">
           <p className="text-xs font-semibold text-gray-600">Paper setters and reviewers{needsHead ? ", blueprint approvers" : ""}</p>
           <p className="text-[11px] text-gray-400 -mt-1">
-            Only teachers of each subject are listed. The reviewer must be a different person from the setter.
+            Teachers of each subject are listed first, then other staff. The reviewer must be a different person from the setter.
             {needsHead ? " Leave the approver blank to use the subject head from Exam Settings." : ""}
           </p>
           {clashes.length > 0 && (

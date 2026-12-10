@@ -1408,6 +1408,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
       claimedAmount:  c.claimedAmount,
       approvedAmount: c.approvedAmount ?? null,
       status:         c.status,
+      expenseDate:    c.expenseDate ? c.expenseDate.toISOString().slice(0, 10) : null,
       submittedAt:    c.createdAt.toISOString().slice(0, 10),
       resolvedAt:     (c.approvedAt ?? c.rejectedAt)?.toISOString().slice(0, 10) ?? null,
       paidAt:         (c as any).paidAt?.toISOString().slice(0, 10) ?? null,
@@ -1471,7 +1472,8 @@ export async function reportRoutes(fastify: FastifyInstance) {
       const COLS = [
         { key: "sno",            header: "S.No",           width: 6  },
         { key: "claimNumber",    header: "Claim No.",       width: 16 },
-        { key: "submittedAt",    header: "Date",            width: 13 },
+        { key: "expenseDate",    header: "Date of Claim",      width: 14 },
+        { key: "submittedAt",    header: "Date of Submission", width: 18 },
         { key: "employeeCode",   header: "Emp Code",        width: 13 },
         { key: "name",           header: "Employee Name",   width: 24 },
         { key: "department",     header: "Department",      width: 20 },

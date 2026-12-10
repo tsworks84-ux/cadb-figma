@@ -406,31 +406,36 @@ export const examRoutes: FastifyPluginAsync = async (fastify) => {
     if (!canViewBoard(a)) return forbidden(reply);
     const q = req.query as any;
     const search = (q.search ?? "").trim();
-    // With a subject: only its faculty (anyone teaching it in a batch, plus its head).
-    // If nobody is mapped to the subject yet, everyone on staff is offered instead.
+    // With a subject: its faculty (anyone teaching it in a batch, plus its head) come
+    // first, flagged inSubject, followed by everyone else on staff. Faculty who aren't
+    // mapped to a batch yet (e.g. new joiners) must still be pickable.
     const subjectId = typeof q.subjectId === "string" && q.subjectId ? q.subjectId : null;
-    let subjectFilter: object | null = null;
-    if (subjectId) {
-      const f = { OR: [{ facultySubjects: { some: { subjectId } } }, { subjectsHeaded: { some: { id: subjectId } } }] };
-      const mapped = await prisma.employee.count({ where: { deletedAt: null, status: { in: [...WORKING_STATUSES] }, ...f } });
-      if (mapped > 0) subjectFilter = f;
-    }
-    const data = await prisma.employee.findMany({
-      where: {
-        deletedAt: null,
-        status: { in: [...WORKING_STATUSES] },
-        ...(subjectFilter ? { AND: [subjectFilter] } : {}),
-        ...(search ? { OR: [
-          { firstName: { contains: search, mode: "insensitive" as const } },
-          { lastName: { contains: search, mode: "insensitive" as const } },
-          { employeeCode: { contains: search, mode: "insensitive" as const } },
-        ] } : {}),
-      },
-      select: { id: true, firstName: true, lastName: true, employeeCode: true, designation: { select: { title: true } } },
-      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-      take: 30,
+    const searchClause = search ? { OR: [
+      { firstName: { contains: search, mode: "insensitive" as const } },
+      { lastName: { contains: search, mode: "insensitive" as const } },
+      { employeeCode: { contains: search, mode: "insensitive" as const } },
+      { designation: { title: { contains: search, mode: "insensitive" as const } } },
+    ] } : {};
+    const base = { deletedAt: null, status: { in: [...WORKING_STATUSES] }, ...searchClause };
+    const select = { id: true, firstName: true, lastName: true, employeeCode: true, designation: { select: { title: true } } };
+    const orderBy = [{ firstName: "asc" as const }, { lastName: "asc" as const }];
+
+    const faculty = subjectId
+      ? await prisma.employee.findMany({
+          where: { ...base, AND: [{ OR: [{ facultySubjects: { some: { subjectId } } }, { subjectsHeaded: { some: { id: subjectId } } }] }] },
+          select, orderBy,
+        })
+      : [];
+    const others = await prisma.employee.findMany({
+      where: { ...base, ...(faculty.length ? { id: { notIn: faculty.map((f) => f.id) } } : {}) },
+      select, orderBy,
+      take: search ? 50 : 200,
     });
-    return reply.send({ success: true, data, meta: { subjectOnly: !!subjectFilter } });
+    const data = [
+      ...faculty.map((p) => ({ ...p, inSubject: true })),
+      ...others.map((p) => ({ ...p, inSubject: false })),
+    ];
+    return reply.send({ success: true, data, meta: { subjectFaculty: faculty.length } });
   });
 
   // ═══ SETTINGS (team: Super Admin; heads + types: also Controllers) ═══════════════════════════════════════════════

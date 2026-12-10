@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -205,8 +205,9 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 /**
  * Search-as-you-type employee picker backed by /exams/staff. Only people on staff
- * are offered. With `subjectId`, only that subject's faculty (its batch teachers
- * and head). `blocked` people are listed but can't be picked, with the reason.
+ * are offered. With `subjectId`, that subject's faculty (its batch teachers and
+ * head) are listed first, then all other staff, so faculty not yet mapped to a
+ * batch can still be picked. `blocked` people are listed but can't be picked.
  */
 export function PersonPicker({
   value, onChange, placeholder, disabled, subjectId, blocked,
@@ -230,14 +231,13 @@ export function PersonPicker({
     return () => document.removeEventListener("mousedown", close);
   }, []);
 
-  const { data: res, isFetching } = useQuery<{ data: (Person & { designation?: { title: string } | null })[]; meta?: { subjectOnly?: boolean } }>({
+  const { data: res, isFetching } = useQuery<{ data: (Person & { designation?: { title: string } | null; inSubject?: boolean })[]; meta?: { subjectFaculty?: number } }>({
     queryKey: ["exam-staff", debounced, subjectId ?? null],
     queryFn: () => api.get("/api/v1/exams/staff", { params: { search: debounced, ...(subjectId ? { subjectId } : {}) } }).then((r) => r.data),
     enabled: open,
     staleTime: 60 * 1000,
   });
   const data = res?.data ?? [];
-  const subjectOnly = !!res?.meta?.subjectOnly;
 
   if (value && !open) {
     return (
@@ -265,20 +265,20 @@ export function PersonPicker({
       />
       {open && (
         <div className="absolute z-30 mt-1 w-full max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
-          {subjectId && res && (
-            <p className="px-3 pt-2 pb-1 text-[11px] text-gray-400 border-b border-gray-50">
-              {subjectOnly ? "Teachers of this subject" : "No teachers are mapped to this subject yet: showing all staff"}
-            </p>
-          )}
           {isFetching && data.length === 0 ? (
             <div className="flex items-center gap-2 px-3 py-3 text-sm text-gray-400"><Loader2 className="h-4 w-4 animate-spin" /> Searching…</div>
           ) : data.length === 0 ? (
             <div className="px-3 py-3 text-sm text-gray-400">No one found</div>
-          ) : data.map((p) => {
+          ) : data.map((p, i) => {
             const isBlocked = !!blocked?.id && blocked.id === p.id;
+            // With a subject, label the two groups: its teachers first, then everyone else.
+            const heading = !subjectId ? null
+              : i === 0 ? (p.inSubject ? "Teachers of this subject" : "No teachers mapped to this subject yet: all staff")
+              : (!p.inSubject && data[i - 1].inSubject) ? "Other staff" : null;
             return (
+              <Fragment key={p.id}>
+              {heading && <p className="px-3 pt-2 pb-1 text-[11px] font-semibold text-gray-400 bg-gray-50/60 border-y border-gray-50">{heading}</p>}
               <button
-                key={p.id}
                 type="button"
                 disabled={isBlocked}
                 title={isBlocked ? blocked!.reason : undefined}
@@ -289,6 +289,7 @@ export function PersonPicker({
                 <span className="text-gray-400"> · {p.employeeCode}{p.designation?.title ? ` · ${p.designation.title}` : ""}</span>
                 {isBlocked && <span className="block text-[11px] text-red-500">{blocked!.reason}</span>}
               </button>
+              </Fragment>
             );
           })}
         </div>
