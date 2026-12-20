@@ -6,6 +6,7 @@ minor = new capability, patch = fix.
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.35.0 | 2026-12-20 | Attendance punches show where they came from: the place name/address WhatsApp sends for a picked place, or a Google Maps address for a current-location share (looked up after the reply, nearby addresses reused); shown in the day panel and under In/Out on Team Attendance → Daily |
 | v1.34.0 | 2026-12-20 | Staff attendance over WhatsApp: staff send IN/OUT and their location to the academy number; geofence check per centre (off-site flagged, not rejected), late marks from the first/last class (faculty) or centre/personal hours, work-from-home punches every 2 hours, each person's own weekly off; My Attendance / Team Attendance on the Leaves page and an Attendance tab on the employee profile (EMP_ATTENDANCE module); WhatsApp leave/claim notices now opt-in (WHATSAPP_NOTIFICATIONS=1) |
 | v1.33.0 | 2026-12-10 | Per-employee weekly off (any day, default Sunday): set on the employee, in New Employee, or in bulk from Employees → Weekly Offs; leave days, the sandwich rule, LoP month split and comp-off weekly-off checks follow each person's own weekly off (stored on each new leave) |
 | v1.32.1 | 2026-12-10 | Exam setter/reviewer/evaluator pickers list the subject's teachers first, then all other staff (faculty not yet on a batch, e.g. Chemistry, were missing); claims report shows both Date of Claim and Date of Submission |
