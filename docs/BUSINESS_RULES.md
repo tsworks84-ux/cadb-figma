@@ -281,3 +281,43 @@ notified only when no other role holds it.
 the public `/uploads` tree, and are only served through `GET /api/v1/vendors/documents/:id/file`, which
 re-checks access. PDF/JPG/PNG/WEBP, 10 MB each.
 
+
+## 9. Staff attendance (WhatsApp IN / OUT)
+
+**Flow.** The employee WhatsApps **IN** to the CADB number → CADB replies with a *Send location* button →
+the employee shares their current location → CADB records the punch and replies with the verdict. **OUT**
+works the same way. Work-from-home staff also send **PUNCH**. The employee is matched by their WhatsApp
+number, official phone or personal phone (normalised to E.164). The WhatsApp opt-out does not block this,
+because the employee starts the conversation.
+
+**Retry, then log.** While a location is awaited, anything other than a usable location (a text, a photo,
+a forwarded location) gets one retry: CADB explains and asks again. A second failure, a request not answered
+within 15 minutes, an unknown number, a reply that can't be sent, or a server error while saving is written
+to `AttendanceFailure` (Team Attendance → Failed attempts) and the employee is told.
+
+**Location.** Each punch is matched to the nearest active centre with coordinates. Beyond that centre's
+geofence radius (default 200 m), the punch is **still recorded but flagged off-site**. A location picked from
+a list of places (it carries a name or address) is flagged *Picked place, not GPS*. WhatsApp lets people move
+the pin, so these flags are indicators for HR, not proof. Work-from-home punches are not geofenced.
+
+**How a day is judged** (computed on read, never stored, so schedule edits re-judge past days). Times are IST.
+There is no grace period: whole minutes are compared, so 09:30:59 against 09:30 is on time and 09:31 is late.
+
+| Mode | Expected start / end | No basis → |
+|---|---|---|
+| Faculty | First class start / last class end in Schedule, that day, at the city of the centre they checked IN at (cancelled classes ignored) | no class → no late mark |
+| Fixed hours | The employee's own in/out times, else the centre's default in/out | none set → no late mark |
+| Work from home | Every gap between consecutive punches, from IN to OUT (or to now), must be ≤ 120 min | — |
+
+The mode is automatic unless HR sets one on the profile. **Faculty** = teaches any scheduled class, or has a
+designation containing faculty/teacher/lecturer/professor/tutor. **Work from home** = work location
+"Remote". Everyone else is **fixed hours**. Day colours: green = on time; red = late IN, early OUT or a
+missed 2-hour punch; grey = punched but nothing to judge against. Days with no punch show as on leave
+(approved leave), holiday, the employee's own weekly off day or no punch. A past day with no OUT is flagged *No OUT* but
+not turned red. Work-from-home staff get a WhatsApp reminder about 10 minutes before a punch falls due.
+
+**Access** (module `EMP_ATTENDANCE`): View = everyone's attendance and failed attempts. Edit = centre
+coordinates and default hours, per-employee mode and hours, manual punches (with a required reason, shown as
+"Manual by …"). Delete = remove a punch, written to the deletion log. Defaults: Super Admin all, HR Admin
+view and edit. Everyone sees their own attendance (Leaves → My Attendance). Supervisors and department heads
+see their reports' attendance without a grant.

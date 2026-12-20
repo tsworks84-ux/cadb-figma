@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "@/store/auth";
 import { ApproverLeaveBalance } from "@/components/leaves/ApproverLeaveBalance";
 import { useLopAssessment } from "@/components/leaves/useLopAssessment";
+import { AttendanceMonth, TeamAttendance, useAttendanceAuthority } from "@/components/attendance/Attendance";
 import { CalendarDays, Plus, Paperclip, XCircle, ChevronRight, ChevronDown, Clock, AlertTriangle, X, FileText, CheckCircle2, Users, Trash2, Heart, Calendar, CalendarOff, Info, Search } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -3125,7 +3126,8 @@ export default function LeavesPage() {
   });
   const isApprover = authority?.canApproveAny ?? false;
 
-  const [activeTab, setActiveTab] = useState<"my-leaves" | "team-leaves">("my-leaves");
+  const [activeTab, setActiveTab] = useState<"my-leaves" | "team-leaves" | "my-attendance" | "team-attendance">("my-leaves");
+  const { data: attendanceAuthority } = useAttendanceAuthority();
   const [showApplyLeave, setShowApplyLeave] = useState(false);
   const [showHolidayCalendar, setShowHolidayCalendar] = useState(false);
 
@@ -3166,6 +3168,8 @@ export default function LeavesPage() {
   const tabs = [
     { id: "my-leaves" as const,   label: "My Leaves",   Icon: CalendarDays },
     ...(isApprover ? [{ id: "team-leaves" as const, label: "Team Leaves", Icon: Users }] : []),
+    { id: "my-attendance" as const, label: "My Attendance", Icon: Clock },
+    ...(attendanceAuthority?.canViewTeam ? [{ id: "team-attendance" as const, label: "Team Attendance", Icon: Users }] : []),
   ];
 
   return (
@@ -3183,7 +3187,7 @@ export default function LeavesPage() {
             </div>
           </div>
           <p className="text-sm text-gray-600 mt-1">
-            Check available leaves, submit a request, and track approvals in one place.
+            Check available leaves, submit a request, track approvals, and see your attendance in one place.
           </p>
         </div>
         <div className="flex gap-2 flex-wrap md:flex-nowrap w-full md:w-auto">
@@ -3209,12 +3213,13 @@ export default function LeavesPage() {
 
       {/* Tabs */}
       <div className="border-b border-gray-200">
-        <div className="flex">
+        {/* Up to four tabs: scroll sideways on phones rather than wrap. */}
+        <div className="flex overflow-x-auto">
           {tabs.map(({ id, label, Icon }) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
-              className={`px-4 py-2.5 text-sm font-medium flex items-center gap-2 transition-colors border-b-2 -mb-px ${
+              className={`px-4 py-2.5 text-sm font-medium flex items-center gap-2 whitespace-nowrap transition-colors border-b-2 -mb-px ${
                 activeTab === id ? "text-gray-900" : "border-transparent text-gray-600 hover:text-gray-900"
               }`}
               style={activeTab === id ? { borderBottomColor: "#2C3E7C" } : {}}
@@ -3260,6 +3265,12 @@ export default function LeavesPage() {
             <PolicySnapshot balances={balances} weeklyOffDay={weeklyOffDay} />
           </div>
         </div>
+      )}
+
+      {/* ── Attendance Tabs ── */}
+      {activeTab === "my-attendance" && <AttendanceMonth />}
+      {activeTab === "team-attendance" && attendanceAuthority?.canViewTeam && (
+        <TeamAttendance authority={attendanceAuthority} />
       )}
 
       {/* ── Team Leaves Tab ── */}

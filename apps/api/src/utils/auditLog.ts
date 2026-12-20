@@ -17,7 +17,7 @@ import type { JwtPayload } from "@cadb/types";
 export type AuditAction = "DELETE" | "FORCE_CANCEL";
 export type AuditEntity =
   | "LeaveApplication" | "ReimbursementClaim" | "Resource" | "ResourceItem"
-  | "Vendor" | "VendorPaymentTransaction";
+  | "Vendor" | "VendorPaymentTransaction" | "AttendancePunch";
 
 export async function recordAudit(opts: {
   request: FastifyRequest;

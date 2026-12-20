@@ -394,6 +394,13 @@ model Employee {
   // and LoP maths (an off day inside a leave is charged, one at either end isn't).
   weeklyOffDay Int @default(0)
 
+  // Attendance (WhatsApp IN/OUT). Null mode = derived: FACULTY if they teach any
+  // scheduled class, REMOTE if their work location is "Remote", else FIXED_HOURS.
+  // In/out times ("HH:MM", IST) override the centre's defaults for FIXED_HOURS staff.
+  attendanceMode    AttendanceMode?
+  attendanceInTime  String?
+  attendanceOutTime String?
+
   // Role (stored in DB; no longer derived from employee code prefix)
   role String @default("EMPLOYEE")
 
@@ -476,6 +483,9 @@ model Employee {
   vendorPaymentsRaised VendorPayment[]           @relation("VendorPaymentRequester")
   vendorPaymentsDecided VendorPayment[]          @relation("VendorPaymentApprover")
   vendorTxnsRecorded   VendorPaymentTransaction[] @relation("VendorTxnRecordedBy")
+  attendancePunches    AttendancePunch[]          @relation("AttendancePunchEmployee")
+  attendancePunchesAdded AttendancePunch[]        @relation("AttendancePunchCreatedBy")
+  attendanceFailures   AttendanceFailure[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -1378,7 +1388,15 @@ model Centre {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  city Location? @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  // Attendance geofence + default hours for non-teaching staff (IST "HH:MM").
+  latitude        Float?
+  longitude       Float?
+  geofenceRadiusM Int     @default(200)
+  defaultInTime   String?
+  defaultOutTime  String?
+
+  city              Location?         @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  attendancePunches AttendancePunch[]
 
   @@index([cityId])
   @@index([isActive])
@@ -2694,4 +2712,91 @@ model VendorPaymentTransaction {
 
   @@index([paymentId])
   @@index([paymentDate])
+}
+
+// ─── STAFF ATTENDANCE (WhatsApp IN / OUT) ────────────────────────────────────
+
+/// How an employee's day is judged on time or late.
+enum AttendanceMode {
+  FACULTY     // first class start / last class end at the centre, from Schedule
+  FIXED_HOURS // centre default in/out, or the employee's own override
+  REMOTE      // work from home: a punch at least every 2 hours between IN and OUT
+}
+
+enum AttendancePunchType {
+  IN
+  OUT
+  PUNCH // work-from-home check-in between IN and OUT
+}
+
+enum AttendanceSource {
+  WHATSAPP
+  MANUAL // entered by HR, e.g. the employee's phone was dead
+}
+
+/// One IN / OUT / PUNCH. Day status (on time, late, early departure) is computed
+/// on read from these plus the schedule, so a later schedule edit is reflected.
+model AttendancePunch {
+  id          String              @id @default(cuid())
+  employeeId  String
+  /// IST calendar day the punch belongs to.
+  date        DateTime            @db.Date
+  type        AttendancePunchType
+  at          DateTime
+  latitude    Float?
+  longitude   Float?
+  /// Nearest centre with coordinates, and the distance to it.
+  centreId    String?
+  distanceM   Int?
+  /// Further than the nearest centre's geofence radius. Recorded, but flagged.
+  offSite     Boolean             @default(false)
+  /// Integrity hints: PICKED_PLACE (a named place chosen, not a GPS fix), etc.
+  flags       String[]            @default([])
+  source      AttendanceSource    @default(WHATSAPP)
+  /// Meta message id. Unique, because Meta re-delivers webhooks.
+  waMessageId String?             @unique
+  note        String?
+  createdById String?
+  createdAt   DateTime            @default(now())
+
+  employee  Employee  @relation("AttendancePunchEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  centre    Centre?   @relation(fields: [centreId], references: [id], onDelete: SetNull)
+  createdBy Employee? @relation("AttendancePunchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([date])
+}
+
+/// Per-number WhatsApp conversation state: which action is waiting for a location.
+model AttendanceConversation {
+  /// E.164, e.g. +919876543210
+  phone          String               @id
+  employeeId     String?
+  pendingAction  AttendancePunchType?
+  pendingSince   DateTime?
+  /// Failed tries for the pending action. Second failure is logged and abandoned.
+  attempts       Int                  @default(0)
+  lastMessageId  String?
+  /// WhatsApp only allows free-form replies within 24h of the person's last message.
+  lastInboundAt  DateTime?
+  /// Work-from-home "time to punch" nudge, sent once per gap.
+  reminderSentAt DateTime?
+  updatedAt      DateTime             @updatedAt
+}
+
+/// An attendance attempt that could not be completed, after the retry.
+model AttendanceFailure {
+  id         String               @id @default(cuid())
+  employeeId String?
+  phone      String
+  action     AttendancePunchType?
+  /// UNKNOWN_NUMBER | NO_LOCATION | FORWARDED | STALE | SEND_FAILED | ERROR
+  reason     String
+  detail     Json?
+  createdAt  DateTime             @default(now())
+
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([employeeId])
 }

@@ -9,14 +9,14 @@ import type { DeliveryResult } from "./types.js";
  *   WHATSAPP_PHONE_NUMBER_ID   the sending number's id from WhatsApp Manager
  *   WHATSAPP_TOKEN             a permanent System User access token
  *   WHATSAPP_LANG              template language code (default "en")
- *   WHATSAPP_API_VERSION       Graph API version (default "v21.0")
+ *   WHATSAPP_API_VERSION       Graph API version (default "v25.0")
  *   WHATSAPP_TEMPLATE_*        per-event template names (see templates.ts)
  *
  * With none of it set the channel reports SKIPPED, exactly as email does
  * without SMTP — the feature degrades to email-only rather than erroring.
  */
 
-const API_VERSION = process.env.WHATSAPP_API_VERSION ?? "v21.0";
+const API_VERSION = process.env.WHATSAPP_API_VERSION ?? "v25.0";
 
 export function whatsappConfigured(): boolean {
   return Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN);

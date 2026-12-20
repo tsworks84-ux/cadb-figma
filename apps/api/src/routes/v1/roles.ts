@@ -31,6 +31,10 @@ const MODULES = [
   // authority, Edit = Accounts recording payments, View = see every request,
   // Delete = void a wrongly recorded transaction.
   "VENDORS", "VENDOR_PAYMENTS",
+  // Staff attendance (WhatsApp IN/OUT). View = everyone's attendance + failure log;
+  // Edit = centre geofences/hours, per-employee mode/hours, manual punches; Delete = remove a punch.
+  // Supervisors / department heads see their own reports without any grant.
+  "EMP_ATTENDANCE",
 ] as const;
 
 const DEFAULT_PERMISSIONS: Record<string, Record<string, Partial<Record<"canView"|"canCreate"|"canEdit"|"canDelete"|"canApprove"|"canAppraise", boolean>>>> = {
@@ -191,6 +195,13 @@ for (const role of ROLES) {
     const sa = role === "SUPER_ADMIN";
     DEFAULT_PERMISSIONS[role][m] = { canView: sa, canCreate: sa, canEdit: sa, canDelete: sa, canApprove: sa, canAppraise: false };
   }
+}
+
+// Attendance: Super Admin and HR manage it; everyone else sees their own (and their
+// reports', via the reporting line) without needing a row.
+for (const role of ROLES) {
+  const on = role === "SUPER_ADMIN" || role === "HR_ADMIN";
+  DEFAULT_PERMISSIONS[role].EMP_ATTENDANCE = { canView: on, canCreate: false, canEdit: on, canDelete: role === "SUPER_ADMIN", canApprove: false, canAppraise: false };
 }
 
 /**

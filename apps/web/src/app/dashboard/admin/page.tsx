@@ -43,6 +43,7 @@ const MODULE_ROWS: ModuleRow[] = [
   // one employee's records on their own profile; these two are everybody's.
   { key: "EMP_ALL_LEAVES", label: "All Leave Records", indent: true },
   { key: "EMP_ALL_CLAIMS", label: "All Claim Records", indent: true },
+  { key: "EMP_ATTENDANCE", label: "Attendance", indent: true, hint: "View = everyone's attendance and failed attempts. Edit = centre locations and hours, per-employee rules, manual punches. Delete = remove a punch. Supervisors always see their own reports." },
   { key: "LEAVES",    label: "Leaves" },
   { key: "CLAIMS",    label: "Claims" },
   { key: "POLICIES",  label: "Policies" },

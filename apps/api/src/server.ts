@@ -52,6 +52,9 @@ import { resourceRoutes, cleanupAbandonedUploads } from "./routes/v1/resources.j
 import { examRoutes } from "./routes/v1/exams.js";
 import { vendorRoutes } from "./routes/v1/vendors.js";
 import { vendorPaymentRoutes } from "./routes/v1/vendorPayments.js";
+import { attendanceRoutes } from "./routes/v1/attendance.js";
+import { whatsappWebhookRoutes } from "./routes/v1/whatsappWebhook.js";
+import { runRemotePunchReminders } from "./utils/attendance/conversation.js";
 import { confirmExpiredProbations } from "./utils/probation.js";
 import { runExamStageSweep } from "./utils/examSweep.js";
 import { drainNotifications } from "./utils/notify/dispatcher.js";
@@ -160,6 +163,8 @@ await server.register(resourceRoutes,            { prefix: "/api/v1/resources" }
 await server.register(examRoutes,                { prefix: "/api/v1/exams" });
 await server.register(vendorRoutes,              { prefix: "/api/v1/vendors" });
 await server.register(vendorPaymentRoutes,       { prefix: "/api/v1/vendor-payments" });
+await server.register(attendanceRoutes,          { prefix: "/api/v1/attendance" });
+await server.register(whatsappWebhookRoutes,     { prefix: "/api/v1/whatsapp" });
 const MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -255,6 +260,17 @@ try {
   };
   await runExamSweep();
   setInterval(runExamSweep, 60 * 60 * 1000).unref();
+
+  // Work-from-home attendance: nudge anyone whose 2-hourly punch is about due.
+  const runPunchReminders = async () => {
+    try {
+      const n = await runRemotePunchReminders();
+      if (n > 0) console.log(`Attendance: sent ${n} work-from-home punch reminder(s)`);
+    } catch (err) {
+      server.log.error({ err }, "Attendance punch reminders failed");
+    }
+  };
+  setInterval(runPunchReminders, 5 * 60 * 1000).unref();
 } catch (err) {
   server.log.error(err);
   process.exit(1);

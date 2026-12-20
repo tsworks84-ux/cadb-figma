@@ -13,8 +13,9 @@ import {
   CreditCard, Building2, Camera, Pencil, Check, Briefcase,
   ChevronLeft, ChevronRight, ChevronDown, TrendingUp, MinusCircle,
   Star, Calendar, BadgeCheck, UsersRound, Search, ListTodo, CheckCircle2,
-  Download,
+  Download, Clock,
 } from "lucide-react";
+import { AttendanceMonth, useAttendanceAuthority } from "@/components/attendance/Attendance";
 import { useAuthStore } from "@/store/auth";
 import { usePermissions } from "@/hooks/usePermissions";
 import { firstAcademicsHref } from "@/lib/academicsAccess";
@@ -46,6 +47,7 @@ const PROFILE_TABS = [
   { id: "position",  label: "Position",   icon: Briefcase   },
   { id: "salary",    label: "Salary",     icon: Wallet,     module: "EMP_SALARY"  },
   { id: "leaves",    label: "Leaves",     icon: CalendarOff, module: "EMP_LEAVES" },
+  { id: "attendance", label: "Attendance", icon: Clock,      module: "EMP_ATTENDANCE" },
   { id: "claims",    label: "Claims",     icon: Receipt,    module: "EMP_LEAVES"  },
   { id: "training",  label: "Training",   icon: BookOpen,   module: "TRAINING"    },
   { id: "policies",  label: "Policies",   icon: Shield,     module: "POLICIES"    },
@@ -3708,6 +3710,7 @@ export default function EmployeeDetailPage() {
   const isSelfView = currentUser?.id === id;
   const canEditPhoto = isAdmin || isSelfView;
   const permissions = usePermissions();
+  const { data: attendanceAuthority } = useAttendanceAuthority();
   // Opening a teacher's academics lands on Overview only if this viewer holds
   // ACA_OVERVIEW; otherwise on the first academics page they may open.
   const teacherAcademicsHref = firstAcademicsHref(currentUser?.role, permissions) ?? "/dashboard/academics";
@@ -3717,6 +3720,9 @@ export default function EmployeeDetailPage() {
   const visibleTabs = PROFILE_TABS.filter((tab) => {
     // Academics tab: only admins viewing another person's profile (self-view teachers use sidebar link)
     if (tab.id === "academics") return isAdmin && !isSelfView;
+    // Attendance: own profile always; otherwise the matrix grant or the reporting
+    // line (supervisor / HoD). The API enforces the same rule.
+    if (tab.id === "attendance") return isSelfView || (permissions.EMP_ATTENDANCE?.canView ?? false) || isAdmin;
     if (isSelfView && !isAdmin) return SELF_VIEW_TABS.has(tab.id);
     if (!(tab as any).module) return true;
     return permissions[(tab as any).module]?.canView ?? false;
@@ -5098,6 +5104,15 @@ export default function EmployeeDetailPage() {
             <EmpLeaveHistory leaves={myLeaves ?? []} />
             <EmpLopHistory leaves={myLeaves ?? []} salaryConfig={salaryConfig} />
           </div>
+        )}
+
+        {/* ── Attendance ── */}
+        {activeTab === "attendance" && (
+          <AttendanceMonth
+            employeeId={id}
+            canManage={!isSelfView && (attendanceAuthority?.canManage ?? false)}
+            canDelete={attendanceAuthority?.canDelete ?? false}
+          />
         )}
 
         {/* ── Claims ── */}
