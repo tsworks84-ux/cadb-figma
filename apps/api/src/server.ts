@@ -55,6 +55,7 @@ import { vendorPaymentRoutes } from "./routes/v1/vendorPayments.js";
 import { attendanceRoutes } from "./routes/v1/attendance.js";
 import { whatsappWebhookRoutes } from "./routes/v1/whatsappWebhook.js";
 import { runRemotePunchReminders } from "./utils/attendance/conversation.js";
+import { backfillPunchAddresses } from "./utils/attendance/geocode.js";
 import { confirmExpiredProbations } from "./utils/probation.js";
 import { runExamStageSweep } from "./utils/examSweep.js";
 import { drainNotifications } from "./utils/notify/dispatcher.js";
@@ -271,6 +272,18 @@ try {
     }
   };
   setInterval(runPunchReminders, 5 * 60 * 1000).unref();
+
+  // Attendance: addresses for punches whose lookup failed or predate the Maps key.
+  const runAddressBackfill = async () => {
+    try {
+      const n = await backfillPunchAddresses();
+      if (n > 0) console.log(`Attendance: looked up addresses for ${n} punch(es)`);
+    } catch (err) {
+      server.log.error({ err }, "Attendance address backfill failed");
+    }
+  };
+  setTimeout(runAddressBackfill, 30 * 1000).unref();
+  setInterval(runAddressBackfill, 60 * 60 * 1000).unref();
 } catch (err) {
   server.log.error(err);
   process.exit(1);

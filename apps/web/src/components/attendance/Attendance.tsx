@@ -28,6 +28,7 @@ type Punch = {
   id: string; date: string; type: "IN" | "OUT" | "PUNCH"; at: string;
   latitude: number | null; longitude: number | null; distanceM: number | null;
   offSite: boolean; flags: string[]; source: "WHATSAPP" | "MANUAL"; note: string | null;
+  placeName: string | null; placeAddress: string | null;
   centre: { id: string; name: string } | null;
   createdBy: { firstName: string; lastName: string } | null;
 };
@@ -78,6 +79,14 @@ const FLAG_LABEL: Record<string, string> = {
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 /** "09:42" in IST, whatever the viewer's own time zone. */
+type Place = { name: string | null; address: string | null };
+
+/** Short place label for tables: the picked place's name, else the first two parts of the address. */
+function shortPlace(p: Place | null | undefined) {
+  if (!p) return null;
+  return p.name || (p.address ? p.address.split(",").slice(0, 2).join(",").trim() : null);
+}
+
 export function istTime(iso: string | null) {
   if (!iso) return "—";
   return new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -291,6 +300,13 @@ function DayDetail({ day, punches, canDelete, onClose }: {
                     <p className="font-medium text-gray-900">{istTime(p.at)}
                       {p.centre && <span className="font-normal text-gray-500"> · {p.centre.name}{p.distanceM != null ? ` (${fmtDistance(p.distanceM)})` : ""}</span>}
                     </p>
+                    {(p.placeName || p.placeAddress) && (
+                      <p className="mt-0.5 break-words text-xs text-gray-700">
+                        {p.placeName && <span className="font-medium">{p.placeName}</span>}
+                        {p.placeName && p.placeAddress && <span className="text-gray-400"> · </span>}
+                        {p.placeAddress && <span className="text-gray-600">{p.placeAddress}</span>}
+                      </p>
+                    )}
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                       {p.latitude != null && p.longitude != null && (
                         <a href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#2C3E7C] hover:underline">
@@ -414,6 +430,8 @@ type TeamRow = {
   employee: { id: string; firstName: string; lastName: string; employeeCode: string; department: { name: string } | null; designation: { title: string } | null };
   day: DayResult | null;
   centreName: string | null;
+  inPlace: Place | null;
+  outPlace: Place | null;
 };
 
 export function TeamAttendance({ authority }: { authority: AttendanceAuthority }) {
@@ -505,6 +523,13 @@ function DailyTeam() {
                     {r.centreName && <span className="text-gray-500"> · {r.centreName}</span>}
                   </p>
                 )}
+                {(r.inPlace || r.outPlace) && (
+                  <p className="break-words text-xs text-gray-500">
+                    <MapPin size={11} className="mr-1 inline" />
+                    {shortPlace(r.inPlace) ?? "—"}
+                    {r.outPlace && shortPlace(r.outPlace) !== shortPlace(r.inPlace) ? ` → ${shortPlace(r.outPlace)}` : ""}
+                  </p>
+                )}
                 {r.day && <p className="text-xs text-gray-500">{verdict(r.day)}</p>}
                 {r.day && <div className="mt-1"><FlagChips flags={r.day.flags} /></div>}
               </li>
@@ -541,9 +566,11 @@ function DailyTeam() {
                     </td>
                     <td className={`px-4 py-2.5 ${r.day?.lateMinutes ? "font-medium text-red-700" : "text-gray-700"}`}>
                       {istTime(r.day?.inAt ?? null)}{r.day?.lateMinutes ? ` (+${r.day.lateMinutes}m)` : ""}
+                      {r.inPlace && <p className="max-w-[14rem] truncate text-xs font-normal text-gray-500" title={[r.inPlace.name, r.inPlace.address].filter(Boolean).join(" · ")}>{shortPlace(r.inPlace)}</p>}
                     </td>
                     <td className={`px-4 py-2.5 ${r.day?.earlyMinutes ? "font-medium text-red-700" : "text-gray-700"}`}>
                       {istTime(r.day?.outAt ?? null)}{r.day?.earlyMinutes ? ` (−${r.day.earlyMinutes}m)` : ""}
+                      {r.outPlace && <p className="max-w-[14rem] truncate text-xs font-normal text-gray-500" title={[r.outPlace.name, r.outPlace.address].filter(Boolean).join(" · ")}>{shortPlace(r.outPlace)}</p>}
                     </td>
                     <td className="px-4 py-2.5 text-gray-500">
                       {r.day?.mode === "REMOTE"

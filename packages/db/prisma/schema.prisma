@@ -2752,6 +2752,10 @@ model AttendancePunch {
   offSite     Boolean             @default(false)
   /// Integrity hints: PICKED_PLACE (a named place chosen, not a GPS fix), etc.
   flags       String[]            @default([])
+  /// Place name WhatsApp sent with a picked place (null for a current-location share).
+  placeName   String?
+  /// WhatsApp's address for a picked place, else a Google reverse-geocoded address.
+  placeAddress String?
   source      AttendanceSource    @default(WHATSAPP)
   /// Meta message id. Unique, because Meta re-delivers webhooks.
   waMessageId String?             @unique

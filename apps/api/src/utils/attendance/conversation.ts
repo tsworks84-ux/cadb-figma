@@ -1,6 +1,7 @@
 import { prisma, type AttendancePunchType } from "@cadb/db";
 import { toE164 } from "../phone.js";
 import { sendLocationRequest, sendText, type SendResult } from "./whatsapp.js";
+import { fillPunchAddress } from "./geocode.js";
 import {
   computeDay, dayToDate, effectiveMode, istDay, istTime, loadCentres, nearestCentre,
   REMOTE_PUNCH_INTERVAL_MIN, teachingSet, type DayResult,
@@ -252,17 +253,20 @@ async function recordPunch(phone: string, employee: Emp, action: AttendancePunch
     data: {
       employeeId: employee.id, date: dayToDate(date), type: action, at, latitude, longitude,
       centreId: near?.centre.id ?? null, distanceM: near?.distanceM ?? null, offSite, flags,
+      placeName: name?.trim() || null, placeAddress: address?.trim() || null,
       source: "WHATSAPP", waMessageId: msg.id,
     },
+    select: { id: true },
   });
 
+  let punchId: string;
   try {
     try {
-      await create();
+      punchId = (await create()).id;
     } catch (err: any) {
       if (err?.code === "P2002") return; // this message was already recorded
       await new Promise((r) => setTimeout(r, 1000));
-      await create();
+      punchId = (await create()).id;
     }
   } catch (err: any) {
     if (err?.code === "P2002") return;
@@ -289,6 +293,9 @@ async function recordPunch(phone: string, employee: Emp, action: AttendancePunch
     lines.push(`⚠️ You're ${fmtDistance(near.distanceM)} from the nearest centre (${near.centre.name}), so this is flagged for HR.`);
   }
   await reply(phone, employee.id, action, () => sendText(phone, lines.join("\n")));
+
+  // Address lookup after the reply, so Google never slows a punch down.
+  void fillPunchAddress(punchId);
 }
 
 function fmtDistance(m: number) {

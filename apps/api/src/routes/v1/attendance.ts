@@ -44,7 +44,7 @@ const deny = (reply: FastifyReply) => reply.status(403).send({ success: false, e
 
 const punchSelect = {
   id: true, date: true, type: true, at: true, latitude: true, longitude: true,
-  distanceM: true, offSite: true, flags: true, source: true, note: true,
+  distanceM: true, offSite: true, flags: true, placeName: true, placeAddress: true, source: true, note: true,
   centre: { select: { id: true, name: true } },
   createdBy: { select: { firstName: true, lastName: true } },
 } as const;
@@ -158,12 +158,29 @@ export async function attendanceRoutes(fastify: FastifyInstance) {
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
     const ids = employees.map((e) => e.id);
-    const [days, centres] = await Promise.all([computeAttendance(ids, date, date), loadCentres()]);
+    const [days, centres, punches] = await Promise.all([
+      computeAttendance(ids, date, date),
+      loadCentres(),
+      prisma.attendancePunch.findMany({
+        where: { employeeId: { in: ids }, date: dayToDate(date) },
+        select: { employeeId: true, at: true, placeName: true, placeAddress: true },
+      }),
+    ]);
     const centreName = new Map(centres.map((c) => [c.id, c.name]));
+    // Where the day's IN and OUT were sent from, matched to the punch at that instant.
+    const placeAt = (employeeId: string, at: string | Date | null | undefined) => {
+      if (!at) return null;
+      const t = new Date(at).getTime();
+      const p = punches.find((x) => x.employeeId === employeeId && x.at.getTime() === t);
+      return p && (p.placeName || p.placeAddress) ? { name: p.placeName, address: p.placeAddress } : null;
+    };
 
     const rows = employees.map((e) => {
       const d = days.get(e.id)?.[0] ?? null;
-      return { employee: e, day: d, centreName: d?.centreId ? centreName.get(d.centreId) ?? null : null };
+      return {
+        employee: e, day: d, centreName: d?.centreId ? centreName.get(d.centreId) ?? null : null,
+        inPlace: placeAt(e.id, d?.inAt), outPlace: placeAt(e.id, d?.outAt),
+      };
     });
     const summary: Record<string, number> = {};
     for (const r of rows) if (r.day) summary[r.day.status] = (summary[r.day.status] ?? 0) + 1;
