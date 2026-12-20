@@ -11,6 +11,11 @@ import type { DeliveryResult } from "./types.js";
  *   WHATSAPP_LANG              template language code (default "en")
  *   WHATSAPP_API_VERSION       Graph API version (default "v25.0")
  *   WHATSAPP_TEMPLATE_*        per-event template names (see templates.ts)
+ *   WHATSAPP_NOTIFICATIONS=1   opt-in switch for these notices
+ *
+ * The number and token are also used by staff attendance (free-form replies,
+ * no templates), so they alone must not switch notices on: until the templates
+ * are approved in Meta every notice would fail with "template does not exist".
  *
  * With none of it set the channel reports SKIPPED, exactly as email does
  * without SMTP — the feature degrades to email-only rather than erroring.
@@ -19,7 +24,9 @@ import type { DeliveryResult } from "./types.js";
 const API_VERSION = process.env.WHATSAPP_API_VERSION ?? "v25.0";
 
 export function whatsappConfigured(): boolean {
-  return Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN);
+  return Boolean(
+    process.env.WHATSAPP_NOTIFICATIONS === "1" && process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN,
+  );
 }
 
 /**
@@ -36,7 +43,7 @@ export async function sendWhatsappNotification(
   payload: NotifyPayload,
 ): Promise<DeliveryResult> {
   if (!whatsappConfigured()) {
-    return { status: "SKIPPED", error: "WhatsApp is not configured (WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_TOKEN unset)" };
+    return { status: "SKIPPED", error: "WhatsApp is not configured (WHATSAPP_NOTIFICATIONS / WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_TOKEN unset)" };
   }
 
   const template = whatsappTemplate(event, payload);
