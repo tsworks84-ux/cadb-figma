@@ -8,7 +8,8 @@ import {
   Users, Home, CalendarOff, Receipt, Shield,
   GraduationCap, Settings, LogOut, BarChart3, Building2, User,
   CalendarDays, UsersRound, ListTodo, Megaphone, ClipboardList, School, MessageSquare, IndianRupee, X,
-  Archive, FolderOpen, ChevronRight, Briefcase, Wallet, BookOpen,
+  Archive, FolderOpen, ChevronRight, Briefcase, Wallet, BookOpen, ClipboardCheck, ListChecks, Settings2,
+  Store, Banknote,
 } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
 import { useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ import { api } from "@/lib/api";
 import Image from "next/image";
 import { usePermissions, ADMIN_MODULES } from "@/hooks/usePermissions";
 import { canViewAcademics, firstAcademicsHref } from "@/lib/academicsAccess";
+import { useExamMe } from "@/components/exams/shared";
 
 // How long cached data stays fresh — must match each page's staleTime
 const STALE = {
@@ -89,6 +91,15 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
     .filter((k) => k.startsWith("MIS_"))
     .some((k) => permissions[k]?.canView);
 
+  // Vendors: any grant on the registry opens it; payments open for anyone who can
+  // raise, approve, pay or merely view them. Both come purely from the matrix.
+  const anyFlag = (m: string) => {
+    const p = permissions[m];
+    return !!p && (p.canView || p.canCreate || p.canEdit || p.canDelete || p.canApprove);
+  };
+  const canViewVendors = anyFlag("VENDORS");
+  const canViewVendorPayments = anyFlag("VENDOR_PAYMENTS");
+
   const profileEntry = canViewDirectory
     ? { name: "Employees", href: "/dashboard/employees", icon: Users }
     : { name: "My Profile", href: user?.id ? `/dashboard/employees/${user.id}` : "#", icon: User };
@@ -116,6 +127,13 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   // Academics is only offered to roles that actually hold an academics grant
   const canViewAcademicsNav = canViewAcademics(role, permissions);
 
+  // Examinations: exam stages show up inside My To-Do for everyone who owns
+  // one (the overdue count rides on the My To-Do badge). The exam team also
+  // keeps a "My Exam Tasks" link next to the board.
+  const { data: examMe } = useExamMe();
+  const showExamTasks = !!examMe?.showTasks && !!examMe?.canViewBoard;
+  const examOverdue = examMe?.showTasks ? examMe.overdueTasks ?? 0 : 0;
+
   // Home stays a plain link; everything else folds into groups so the panel
   // reads as a handful of rows. Items a role can't open are dropped first, and
   // a group left with a single item is shown as that item, not a one-line dropdown.
@@ -125,7 +143,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
     { key: "workspace", label: "Workspace", icon: Briefcase, items: [
       { name: "Notice Board", href: "/dashboard/announcements", icon: Megaphone },
       { name: "My Team",      href: "/dashboard/my-team",       icon: UsersRound },
-      { name: "My To-Do",     href: "/dashboard/todos",         icon: ListTodo },
+      { name: "My To-Do",     href: "/dashboard/todos",         icon: ListTodo, badge: examOverdue },
     ] },
     { key: "leave-claims", label: "Leave & Claims", icon: Wallet, items: [
       { name: "Leaves & Holidays", href: "/dashboard/leaves", icon: CalendarOff },
@@ -149,9 +167,17 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       ...(canViewAcademicsNav ? [{ name: "Academics",        href: academicsHref,         icon: School }] : []),
       ...(canViewAdmin        ? [{ name: "Student Feedback", href: "/dashboard/feedback", icon: MessageSquare, badge: openFeedbackCount }] : []),
     ] },
+    { key: "exams", label: "Examinations", icon: ClipboardCheck, items: [
+      ...(examMe?.canViewBoard ? [{ name: "Exam Board",    href: "/dashboard/exams",       icon: ClipboardCheck }] : []),
+      ...(showExamTasks        ? [{ name: "My Exam Tasks", href: "/dashboard/exams/tasks", icon: ListChecks, badge: examMe?.overdueTasks ?? 0 }] : []),
+      // Board users reach Settings from the exam tabs; a per-exam Controller off the team needs a way in.
+      ...(examMe?.canManageSetup && !examMe?.canViewBoard ? [{ name: "Exam Settings", href: "/dashboard/exams/settings", icon: Settings2 }] : []),
+    ] },
     { key: "finance", label: "Finance & Reports", icon: BarChart3, items: [
       ...(canViewAdmin ? [{ name: "Revenue",     href: "/dashboard/revenue", icon: IndianRupee }] : []),
       ...(canViewMIS   ? [{ name: "MIS Reports", href: "/dashboard/mis",     icon: BarChart3   }] : []),
+      ...(canViewVendors        ? [{ name: "Vendors",         href: "/dashboard/vendors",          icon: Store    }] : []),
+      ...(canViewVendorPayments ? [{ name: "Vendor Payments", href: "/dashboard/vendors/payments", icon: Banknote }] : []),
     ] },
   ].filter((g) => g.items.length > 0);
 
@@ -296,7 +322,11 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   };
 
   function renderLink(item: NavItem, nested = false) {
-    const active = isActiveHref(pathname, item.href);
+    // A nested route (/dashboard/exams/tasks) belongs to its own link, not
+    // also to a parent link (/dashboard/exams) that happens to prefix it.
+    const allHrefs = [...myGroups, ...mgmtGroups].flatMap((g) => g.items.map((i) => i.href.split("?")[0]));
+    const longerMatch = allHrefs.some((h) => h !== item.href.split("?")[0] && h.length > item.href.split("?")[0].length && isActiveHref(pathname, h));
+    const active = isActiveHref(pathname, item.href) && !longerMatch;
     return (
       <Link
         key={item.href}

@@ -98,7 +98,6 @@ enum LeaveStatus {
   CANCELLATION_PENDING
 }
 
-
 enum CompOffStatus {
   PENDING
   APPROVED
@@ -280,12 +279,13 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  employees       Employee[]
-  head            Employee?              @relation("DeptHead", fields: [headId], references: [id])
-  hrPartner       Employee?              @relation("DeptHrPartner", fields: [hrPartnerId], references: [id])
-  memberships     EmployeeDepartment[]
-  roleAccess      RoleDepartmentAccess[]
-  resourceShares  ResourceDepartment[]
+  employees      Employee[]
+  head           Employee?              @relation("DeptHead", fields: [headId], references: [id])
+  hrPartner      Employee?              @relation("DeptHrPartner", fields: [hrPartnerId], references: [id])
+  memberships    EmployeeDepartment[]
+  roleAccess     RoleDepartmentAccess[]
+  resourceShares ResourceDepartment[]
+  vendorPayments VendorPayment[]
 
   @@index([code])
   @@index([hrPartnerId])
@@ -306,8 +306,8 @@ model RoleDepartmentAccess {
   roleName     String
   departmentId String
 
-  role       CustomRole @relation(fields: [roleName],     references: [name],       onDelete: Cascade)
-  department Department @relation(fields: [departmentId], references: [id],         onDelete: Cascade)
+  role       CustomRole @relation(fields: [roleName], references: [name], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
 
   @@unique([roleName, departmentId])
   @@index([roleName])
@@ -327,41 +327,41 @@ model Designation {
 // ─── EMPLOYEE CORE ───────────────────────────────────────────────────────────
 
 model Employee {
-  id              String           @id @default(cuid())
-  employeeCode    String           @unique
-  email           String           @unique
-  passwordHash    String
+  id           String @id @default(cuid())
+  employeeCode String @unique
+  email        String @unique
+  passwordHash String
 
   // Personal Details
-  firstName       String
-  lastName        String
-  middleName      String?
-  gender          Gender?
-  dateOfBirth     DateTime?
-  maritalStatus   MaritalStatus?
-  bloodGroup      BloodGroup?
-  nationality     String           @default("Indian")
-  religion        String?
-  photoUrl        String?
+  firstName     String
+  lastName      String
+  middleName    String?
+  gender        Gender?
+  dateOfBirth   DateTime?
+  maritalStatus MaritalStatus?
+  bloodGroup    BloodGroup?
+  nationality   String         @default("Indian")
+  religion      String?
+  photoUrl      String?
 
   // Contact
-  personalPhone   String?
-  officialPhone   String?
-  personalEmail   String?
+  personalPhone        String?
+  officialPhone        String?
+  personalEmail        String?
   // WhatsApp delivery. `whatsappNumber` is an explicit E.164 override; when null
   // the dispatcher normalises officialPhone, then personalPhone. `whatsappOptIn`
   // is the kill switch a person controls — false means never message this number.
-  whatsappNumber  String?
-  whatsappOptIn   Boolean          @default(true)
+  whatsappNumber       String?
+  whatsappOptIn        Boolean @default(true)
   // Self-service mute for the approval-chain EMAILS this person receives about
   // other people's requests (a reporting manager hearing a report applied for
   // leave). Leaves covers comp-off too. The bell is unaffected, and so are
   // notices about the person's own requests.
-  emailTeamLeaveAlerts Boolean     @default(true)
-  emailTeamClaimAlerts Boolean     @default(true)
+  emailTeamLeaveAlerts Boolean @default(true)
+  emailTeamClaimAlerts Boolean @default(true)
 
   // Address
-  currentAddress  Json?
+  currentAddress   Json?
   permanentAddress Json?
 
   // Emergency Contact
@@ -370,91 +370,122 @@ model Employee {
   emergencyRelation     String?
 
   // Identity Documents
-  aadhaarEncrypted  String?
-  panEncrypted      String?
-  uanNumber         String?
-  passportNumber    String?
-  passportExpiry    DateTime?
+  aadhaarEncrypted String?
+  panEncrypted     String?
+  uanNumber        String?
+  passportNumber   String?
+  passportExpiry   DateTime?
 
   // Employment
-  departmentId    String
-  designationId   String
-  reportingToId   String?
-  employmentType  EmploymentType   @default(FULL_TIME)
-  status          EmploymentStatus @default(PROBATION)
-  joiningDate     DateTime
-  confirmationDate DateTime?
-  terminationDate DateTime?
+  departmentId      String
+  designationId     String
+  reportingToId     String?
+  employmentType    EmploymentType   @default(FULL_TIME)
+  status            EmploymentStatus @default(PROBATION)
+  joiningDate       DateTime
+  confirmationDate  DateTime?
+  terminationDate   DateTime?
   terminationReason String?
 
   // Work location
-  workLocation    String?
+  workLocation String?
+
+  // Weekly off: 0 = Sunday … 6 = Saturday. Drives the sandwich rule in leave
+  // and LoP maths (an off day inside a leave is charged, one at either end isn't).
+  weeklyOffDay Int @default(0)
+
+  // Attendance (WhatsApp IN/OUT). Null mode = derived: FACULTY if they teach any
+  // scheduled class, REMOTE if their work location is "Remote", else FIXED_HOURS.
+  // In/out times ("HH:MM", IST) override the centre's defaults for FIXED_HOURS staff.
+  attendanceMode    AttendanceMode?
+  attendanceInTime  String?
+  attendanceOutTime String?
 
   // Role (stored in DB; no longer derived from employee code prefix)
-  role            String   @default("EMPLOYEE")
+  role String @default("EMPLOYEE")
 
   // Auth flags
-  mustChangePassword Boolean  @default(true)
+  mustChangePassword Boolean @default(true)
 
   // Soft delete
-  deletedAt       DateTime?
+  deletedAt DateTime?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
-  department        Department          @relation(fields: [departmentId], references: [id])
-  designation       Designation         @relation(fields: [designationId], references: [id])
-  reportingTo       Employee?           @relation("ReportingTo", fields: [reportingToId], references: [id])
-  directReports     Employee[]          @relation("ReportingTo")
-  headOfDept        Department[]        @relation("DeptHead")
+  department    Department   @relation(fields: [departmentId], references: [id])
+  designation   Designation  @relation(fields: [designationId], references: [id])
+  reportingTo   Employee?    @relation("ReportingTo", fields: [reportingToId], references: [id])
+  directReports Employee[]   @relation("ReportingTo")
+  headOfDept    Department[] @relation("DeptHead")
 
-  qualifications    Qualification[]
-  certifications    Certification[]
-  documents         EmployeeDocument[]
-  salaryStructure   SalaryStructure?
-  salaryConfig      EmployeeSalaryConfig?
-  salarySlips       SalarySlip[]
-  bankDetails       BankDetail[]
-  leaveBalances     LeaveBalance[]
-  leaveApplications LeaveApplication[]
-  partTimeEntries   PartTimeEntry[]
-  claimsSubmitted   ReimbursementClaim[]
-  claimsApproved    ReimbursementClaim[] @relation("ClaimApprover")
-  policyAcks        PolicyAcknowledgement[]
-  trainingEnrollments TrainingEnrollment[]
-  compOffRequests   CompOffRequest[]     @relation("CompOffEmployee")
-  compOffsApproved  CompOffRequest[]     @relation("CompOffApprover")
-  leavesApproved    LeaveApplication[]   @relation("LeaveApprover")
-  leaveCancelsDecided LeaveApplication[] @relation("LeaveCancelApprover")
-  claimCancelsDecided ReimbursementClaim[] @relation("ClaimCancelApprover")
-  auditLogs         AuditLog[]
-  bonusPlansReceived BonusPlan[]         @relation("BonusReceiver")
-  bonusPlansGiven   BonusPlan[]         @relation("BonusAppraiser")
-  bonusPayouts      BonusPayout[]
-  teamOwned         TeamMembership[]    @relation("TeamOwner")
-  teamOf            TeamMembership[]    @relation("TeamMember")
-  tasksAssigned     Task[]              @relation("TaskAssigner")
-  tasksReceived     Task[]              @relation("TaskAssignee")
-  taskComments      TaskComment[]       @relation("TaskCommentAuthor")
-  personalTodos     PersonalTodo[]
-  googleCalendar    GoogleCalendarConnection?
-  announcements        Announcement[]           @relation("AnnouncementAuthor")
-  announcementViews    AnnouncementView[]       @relation("AnnouncementViewer")
-  announcementAcks     AnnouncementAck[]        @relation("AnnouncementAcker")
-  deptMemberships   EmployeeDepartment[]     @relation("EmpDeptMemberships")
-  deptMembershipsAdded EmployeeDepartment[]  @relation("DeptMembershipAddedBy")
+  qualifications       Qualification[]
+  certifications       Certification[]
+  documents            EmployeeDocument[]
+  salaryStructure      SalaryStructure?
+  salaryConfig         EmployeeSalaryConfig?
+  salarySlips          SalarySlip[]
+  bankDetails          BankDetail[]
+  leaveBalances        LeaveBalance[]
+  leaveApplications    LeaveApplication[]
+  partTimeEntries      PartTimeEntry[]
+  claimsSubmitted      ReimbursementClaim[]
+  claimsApproved       ReimbursementClaim[]      @relation("ClaimApprover")
+  policyAcks           PolicyAcknowledgement[]
+  trainingEnrollments  TrainingEnrollment[]
+  compOffRequests      CompOffRequest[]          @relation("CompOffEmployee")
+  compOffsApproved     CompOffRequest[]          @relation("CompOffApprover")
+  leavesApproved       LeaveApplication[]        @relation("LeaveApprover")
+  leaveCancelsDecided  LeaveApplication[]        @relation("LeaveCancelApprover")
+  claimCancelsDecided  ReimbursementClaim[]      @relation("ClaimCancelApprover")
+  auditLogs            AuditLog[]
+  bonusPlansReceived   BonusPlan[]               @relation("BonusReceiver")
+  bonusPlansGiven      BonusPlan[]               @relation("BonusAppraiser")
+  bonusPayouts         BonusPayout[]
+  teamOwned            TeamMembership[]          @relation("TeamOwner")
+  teamOf               TeamMembership[]          @relation("TeamMember")
+  tasksAssigned        Task[]                    @relation("TaskAssigner")
+  tasksReceived        Task[]                    @relation("TaskAssignee")
+  taskComments         TaskComment[]             @relation("TaskCommentAuthor")
+  personalTodos        PersonalTodo[]
+  googleCalendar       GoogleCalendarConnection?
+  announcements        Announcement[]            @relation("AnnouncementAuthor")
+  announcementViews    AnnouncementView[]        @relation("AnnouncementViewer")
+  announcementAcks     AnnouncementAck[]         @relation("AnnouncementAcker")
+  deptMemberships      EmployeeDepartment[]      @relation("EmpDeptMemberships")
+  deptMembershipsAdded EmployeeDepartment[]      @relation("DeptMembershipAddedBy")
   directoryEntry       DirectoryEntry?
-  facultySubjects      BatchSubject[]      @relation("FacultySubjects")
-  schedulesTaught      Schedule[]          @relation("FacultySchedules")
-  assignmentsTaught    Assignment[]        @relation("FacultyAssignments")
-  mentorBatches        Batch[]             @relation("BatchFacultyMentor")
-  ptmsCreated          PTM[]               @relation("PTMCreatedBy")
+  facultySubjects      BatchSubject[]            @relation("FacultySubjects")
+  schedulesTaught      Schedule[]                @relation("FacultySchedules")
+  assignmentsTaught    Assignment[]              @relation("FacultyAssignments")
+  mentorBatches        Batch[]                   @relation("BatchFacultyMentor")
+  ptmsCreated          PTM[]                     @relation("PTMCreatedBy")
   ptmAttendances       PTMAttendee[]
-  hrPartnerOf          Department[]        @relation("DeptHrPartner")
-  notifications        Notification[]      @relation("NotificationRecipient")
-  resourcesOwned       Resource[]          @relation("ResourceOwner")
-  resourceItemsAdded   ResourceItem[]      @relation("ResourceItemCreator")
+  hrPartnerOf          Department[]              @relation("DeptHrPartner")
+  notifications        Notification[]            @relation("NotificationRecipient")
+  resourcesOwned       Resource[]                @relation("ResourceOwner")
+  resourceItemsAdded   ResourceItem[]            @relation("ResourceItemCreator")
+  examTeamMembership   ExamTeamMember?           @relation("ExamTeamMember")
+  examsControlled      Exam[]                    @relation("ExamController")
+  examsExecuted        Exam[]                    @relation("ExamExecutive")
+  examPapersSet        ExamSubjectTeam[]         @relation("ExamPaperSetter")
+  examPapersReviewed   ExamSubjectTeam[]         @relation("ExamPaperReviewer")
+  examStagesOwned      ExamStage[]               @relation("ExamStageOwner")
+  examStagesToApprove  ExamStage[]               @relation("ExamStageApprover")
+  examStageSignoffs    ExamStageSignoff[]        @relation("ExamStageSignoffs")
+  examPapersApproved   ExamSubjectTeam[]         @relation("ExamPaperApprover")
+  examPapersEvaluated  ExamSubjectTeam[]         @relation("ExamPaperEvaluator")
+  subjectsHeaded       Subject[]                 @relation("SubjectHead")
+  vendorsCreated       Vendor[]                  @relation("VendorCreatedBy")
+  vendorsReviewed      Vendor[]                  @relation("VendorReviewedBy")
+  vendorDocsUploaded   VendorDocument[]          @relation("VendorDocUploadedBy")
+  vendorPaymentsRaised VendorPayment[]           @relation("VendorPaymentRequester")
+  vendorPaymentsDecided VendorPayment[]          @relation("VendorPaymentApprover")
+  vendorTxnsRecorded   VendorPaymentTransaction[] @relation("VendorTxnRecordedBy")
+  attendancePunches    AttendancePunch[]          @relation("AttendancePunchEmployee")
+  attendancePunchesAdded AttendancePunch[]        @relation("AttendancePunchCreatedBy")
+  attendanceFailures   AttendanceFailure[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -468,16 +499,16 @@ model Employee {
 // ─── EMPLOYEE ↔ DEPARTMENT (many-to-many) ────────────────────────────────────
 
 model EmployeeDepartment {
-  id           String     @id @default(cuid())
+  id           String   @id @default(cuid())
   employeeId   String
   departmentId String
-  isHead       Boolean    @default(false)
+  isHead       Boolean  @default(false)
   addedById    String
-  addedAt      DateTime   @default(now())
+  addedAt      DateTime @default(now())
 
-  employee   Employee   @relation("EmpDeptMemberships",    fields: [employeeId],   references: [id], onDelete: Cascade)
-  department Department @relation(                         fields: [departmentId], references: [id], onDelete: Cascade)
-  addedBy    Employee   @relation("DeptMembershipAddedBy", fields: [addedById],    references: [id])
+  employee   Employee   @relation("EmpDeptMemberships", fields: [employeeId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  addedBy    Employee   @relation("DeptMembershipAddedBy", fields: [addedById], references: [id])
 
   @@unique([employeeId, departmentId])
   @@index([employeeId])
@@ -496,21 +527,21 @@ model WorkLocation {
 // ─── PROFESSIONAL DETAILS ────────────────────────────────────────────────────
 
 model Qualification {
-  id           String      @id @default(cuid())
-  employeeId   String
-  level        DegreeLevel
-  degreeName   String
-  specialization String?
-  institution  String
+  id              String      @id @default(cuid())
+  employeeId      String
+  level           DegreeLevel
+  degreeName      String
+  specialization  String?
+  institution     String
   boardUniversity String
-  yearOfPassing Int
-  percentage   Float?
-  cgpa         Float?
-  documentUrl  String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  yearOfPassing   Int
+  percentage      Float?
+  cgpa            Float?
+  documentUrl     String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
-  employee     Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
   @@index([level])
@@ -519,19 +550,19 @@ model Qualification {
 // ─── CERTIFICATIONS ──────────────────────────────────────────────────────────
 
 model Certification {
-  id            String    @id @default(cuid())
-  employeeId    String
-  name          String
-  issuingBody   String
-  credentialId  String?
-  issueDate     DateTime
-  expiryDate    DateTime?
-  documentUrl   String?
-  isVerified    Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  employeeId   String
+  name         String
+  issuingBody  String
+  credentialId String?
+  issueDate    DateTime
+  expiryDate   DateTime?
+  documentUrl  String?
+  isVerified   Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
   @@index([expiryDate])
@@ -540,31 +571,31 @@ model Certification {
 // ─── SALARY & BENEFITS ───────────────────────────────────────────────────────
 
 model SalaryStructure {
-  id            String   @id @default(cuid())
-  employeeId    String   @unique
+  id            String            @id @default(cuid())
+  employeeId    String            @unique
   ctc           Float
   effectiveFrom DateTime
   effectiveTo   DateTime?
   components    SalaryComponent[]
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 
-  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  items         SalaryStructureItem[]
+  employee Employee              @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  items    SalaryStructureItem[]
 
   @@index([employeeId])
   @@index([effectiveFrom])
 }
 
 model SalaryStructureItem {
-  id                String          @id @default(cuid())
+  id                String           @id @default(cuid())
   salaryStructureId String
   component         SalaryComponent
   amount            Float
-  isPercentage      Boolean         @default(false)
+  isPercentage      Boolean          @default(false)
   percentageOf      SalaryComponent?
 
-  salaryStructure   SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
+  salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
 
   @@index([salaryStructureId])
 }
@@ -581,24 +612,24 @@ model BankDetail {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
 }
 
 model SalarySlip {
-  id          String   @id @default(cuid())
-  employeeId  String
-  month       Int
-  year        Int
-  grossPay    Float
+  id              String    @id @default(cuid())
+  employeeId      String
+  month           Int
+  year            Int
+  grossPay        Float
   totalDeductions Float
-  netPay      Float
-  pdfUrl      String?
-  generatedAt DateTime @default(now())
-  paidAt      DateTime?
+  netPay          Float
+  pdfUrl          String?
+  generatedAt     DateTime  @default(now())
+  paidAt          DateTime?
 
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, month, year])
   @@index([employeeId])
@@ -608,21 +639,21 @@ model SalarySlip {
 // ─── LEAVES ──────────────────────────────────────────────────────────────────
 
 model LeaveBalance {
-  id          String    @id @default(cuid())
-  employeeId  String
-  leaveType   LeaveType
-  year        Int
-  allocated   Float
-  used        Float     @default(0)
-  pending     Float     @default(0)
-  carried     Float     @default(0)
+  id         String    @id @default(cuid())
+  employeeId String
+  leaveType  LeaveType
+  year       Int
+  allocated  Float
+  used       Float     @default(0)
+  pending    Float     @default(0)
+  carried    Float     @default(0)
   // Days credited outside the monthly accrual — today that means approved
   // compensatory offs. Kept apart from `allocated` because accrual pro-rates
   // an annual entitlement across twelve months, and a comp-off is not an
   // entitlement: it is earned in full on the day it is approved.
-  earned      Float     @default(0)
+  earned     Float     @default(0)
 
-  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, leaveType, year])
   @@index([employeeId])
@@ -630,20 +661,24 @@ model LeaveBalance {
 }
 
 model LeaveApplication {
-  id           String      @id @default(cuid())
-  employeeId   String
-  leaveType    LeaveType
-  fromDate     DateTime
-  toDate       DateTime
-  totalDays    Float
-  reason       String
-  status       LeaveStatus @default(PENDING)
-  approverId   String?
-  approvedAt   DateTime?
-  rejectedAt   DateTime?
-  rejectionNote String?
-  documentUrl  String?
-  lopDays      Float       @default(0)
+  id                  String      @id @default(cuid())
+  employeeId          String
+  leaveType           LeaveType
+  fromDate            DateTime
+  toDate              DateTime
+  totalDays           Float
+  reason              String
+  status              LeaveStatus @default(PENDING)
+  approverId          String?
+  approvedAt          DateTime?
+  rejectedAt          DateTime?
+  rejectionNote       String?
+  documentUrl         String?
+  lopDays             Float       @default(0)
+  // The applicant's weekly off when they applied (0 = Sunday … 6 = Saturday), so a
+  // later change to their weekly off doesn't re-price this leave. NULL = applied
+  // before per-employee weekly offs existed, which means Sunday.
+  weeklyOffDay        Int?
   // Withdrawal trail. A PENDING leave cancels outright; an APPROVED one parks in
   // CANCELLATION_PENDING until the approver decides.
   cancelReason        String?
@@ -651,11 +686,11 @@ model LeaveApplication {
   cancelledAt         DateTime?
   cancelApproverId    String?
   cancelRejectionNote String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
-  employee     Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  approver     Employee?   @relation("LeaveApprover", fields: [approverId], references: [id])
+  employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approver       Employee? @relation("LeaveApprover", fields: [approverId], references: [id])
   cancelApprover Employee? @relation("LeaveCancelApprover", fields: [cancelApproverId], references: [id])
 
   @@index([employeeId])
@@ -667,12 +702,10 @@ model LeaveApplication {
 /**
  * A claim that the employee worked on a day they were not due to work, and the
  * supervisor's decision on it.
- *
  * Approval is the only thing that mints comp-off days: it increments the
  * COMPENSATORY `earned` bucket of the employee's leave balance for the FY the
  * work fell in, and the employee spends those days through the ordinary leave
  * flow. The row stays as the audit trail of where each credited day came from.
- *
  * `workDate` is deliberately unconstrained — the office works Mon–Sat, but shift
  * staff, exam duty and declared holidays all make "was this really an off day?"
  * a judgement the approver is better placed to make than a date check. The API
@@ -681,8 +714,8 @@ model LeaveApplication {
 model CompOffRequest {
   id            String        @id @default(cuid())
   employeeId    String
-  workDate      DateTime      // the day worked, stored at UTC midnight like leave dates
-  days          Float         @default(1)  // 1 for a full day, 0.5 for a half
+  workDate      DateTime // the day worked, stored at UTC midnight like leave dates
+  days          Float         @default(1) // 1 for a full day, 0.5 for a half
   reason        String
   status        CompOffStatus @default(PENDING)
   approverId    String?
@@ -693,8 +726,8 @@ model CompOffRequest {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  employee      Employee      @relation("CompOffEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
-  approver      Employee?     @relation("CompOffApprover", fields: [approverId], references: [id])
+  employee Employee  @relation("CompOffEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  approver Employee? @relation("CompOffApprover", fields: [approverId], references: [id])
 
   @@index([employeeId])
   @@index([status])
@@ -716,7 +749,7 @@ model PartTimeEntry {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, date])
   @@index([employeeId])
@@ -737,25 +770,25 @@ model ClaimTypeConfig {
 }
 
 model ReimbursementClaim {
-  id           String      @id @default(cuid())
-  claimNumber  String      @unique
-  employeeId   String
-  claimType    String
-  title        String
-  description  String?
-  claimedAmount Float
-  approvedAmount Float?
+  id                  String         @id @default(cuid())
+  claimNumber         String         @unique
+  employeeId          String
+  claimType           String
+  title               String
+  description         String?
+  claimedAmount       Float
+  approvedAmount      Float?
   // The day the money was actually spent (e.g. the cab ride), not the day the
   // claim was filed. Nullable only because claims raised before this field
   // existed never captured it — the API requires it on every new claim.
-  expenseDate  DateTime?   @db.Date
-  status       ClaimStatus @default(DRAFT)
-  approverId   String?
-  approvedAt   DateTime?
-  rejectedAt   DateTime?
-  rejectionNote String?
-  paidAt       DateTime?
-  receipts     ClaimReceipt[]
+  expenseDate         DateTime?      @db.Date
+  status              ClaimStatus    @default(DRAFT)
+  approverId          String?
+  approvedAt          DateTime?
+  rejectedAt          DateTime?
+  rejectionNote       String?
+  paidAt              DateTime?
+  receipts            ClaimReceipt[]
   // Withdrawal trail — mirrors LeaveApplication. A SUBMITTED claim cancels outright;
   // an APPROVED one parks in CANCELLATION_PENDING until the approver decides.
   cancelReason        String?
@@ -763,11 +796,11 @@ model ReimbursementClaim {
   cancelledAt         DateTime?
   cancelApproverId    String?
   cancelRejectionNote String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
-  employee     Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  approver     Employee?   @relation("ClaimApprover", fields: [approverId], references: [id])
+  employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approver       Employee? @relation("ClaimApprover", fields: [approverId], references: [id])
   cancelApprover Employee? @relation("ClaimCancelApprover", fields: [cancelApproverId], references: [id])
 
   @@index([employeeId])
@@ -777,15 +810,15 @@ model ReimbursementClaim {
 }
 
 model ClaimReceipt {
-  id        String             @id @default(cuid())
-  claimId   String
-  fileName  String
-  fileUrl   String
-  mimeType  String?
-  amount    Float              @default(0)
-  uploadedAt DateTime          @default(now())
+  id         String   @id @default(cuid())
+  claimId    String
+  fileName   String
+  fileUrl    String
+  mimeType   String?
+  amount     Float    @default(0)
+  uploadedAt DateTime @default(now())
 
-  claim     ReimbursementClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  claim ReimbursementClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
 
   @@index([claimId])
 }
@@ -801,18 +834,18 @@ model AppSetting {
 // ─── POLICY DOCUMENTS ────────────────────────────────────────────────────────
 
 model PolicyDocument {
-  id            String         @id @default(cuid())
-  title         String
-  category      PolicyCategory
-  version       String
-  description   String?
-  fileUrl       String
-  isActive      Boolean        @default(true)
-  requiresAck   Boolean        @default(false)
-  publishedAt   DateTime       @default(now())
-  expiresAt     DateTime?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id          String         @id @default(cuid())
+  title       String
+  category    PolicyCategory
+  version     String
+  description String?
+  fileUrl     String
+  isActive    Boolean        @default(true)
+  requiresAck Boolean        @default(false)
+  publishedAt DateTime       @default(now())
+  expiresAt   DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
   acknowledgements PolicyAcknowledgement[]
 
@@ -821,13 +854,13 @@ model PolicyDocument {
 }
 
 model PolicyAcknowledgement {
-  id          String         @id @default(cuid())
-  employeeId  String
-  policyId    String
-  acknowledgedAt DateTime    @default(now())
+  id             String   @id @default(cuid())
+  employeeId     String
+  policyId       String
+  acknowledgedAt DateTime @default(now())
 
-  employee    Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  policy      PolicyDocument @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  employee Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  policy   PolicyDocument @relation(fields: [policyId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, policyId])
   @@index([employeeId])
@@ -837,39 +870,39 @@ model PolicyAcknowledgement {
 // ─── TRAINING ────────────────────────────────────────────────────────────────
 
 model TrainingProgram {
-  id           String          @id @default(cuid())
-  title        String
-  description  String?
-  provider     String?
-  mode         String          @default("ONLINE")
-  durationHours Float?
-  startDate    DateTime?
-  endDate      DateTime?
-  seats        Int?
-  isMandatory  Boolean         @default(false)
+  id                     String    @id @default(cuid())
+  title                  String
+  description            String?
+  provider               String?
+  mode                   String    @default("ONLINE")
+  durationHours          Float?
+  startDate              DateTime?
+  endDate                DateTime?
+  seats                  Int?
+  isMandatory            Boolean   @default(false)
   certificateTemplateUrl String?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
-  enrollments  TrainingEnrollment[]
+  enrollments TrainingEnrollment[]
 
   @@index([startDate])
   @@index([isMandatory])
 }
 
 model TrainingEnrollment {
-  id            String          @id @default(cuid())
-  employeeId    String
-  programId     String
-  status        TrainingStatus  @default(ENROLLED)
-  enrolledAt    DateTime        @default(now())
-  completedAt   DateTime?
-  score         Float?
+  id             String         @id @default(cuid())
+  employeeId     String
+  programId      String
+  status         TrainingStatus @default(ENROLLED)
+  enrolledAt     DateTime       @default(now())
+  completedAt    DateTime?
+  score          Float?
   certificateUrl String?
-  feedback      String?
+  feedback       String?
 
-  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  program       TrainingProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  program  TrainingProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, programId])
   @@index([employeeId])
@@ -880,18 +913,18 @@ model TrainingEnrollment {
 // ─── EMPLOYEE DOCUMENTS ──────────────────────────────────────────────────────
 
 model EmployeeDocument {
-  id          String       @id @default(cuid())
-  employeeId  String
-  type        DocumentType
-  label       String?
-  fileName    String
-  fileUrl     String
-  fileSize    Int?
-  mimeType    String?
-  uploadedAt  DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id         String       @id @default(cuid())
+  employeeId String
+  type       DocumentType
+  label      String?
+  fileName   String
+  fileUrl    String
+  fileSize   Int?
+  mimeType   String?
+  uploadedAt DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
 
-  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
   @@index([type])
@@ -901,8 +934,8 @@ model EmployeeDocument {
 
 model RolePermission {
   id          String   @id @default(cuid())
-  role        String   // "SUPER_ADMIN" | "HR_ADMIN" | "DEPT_HEAD" | "EMPLOYEE"
-  module      String   // "EMPLOYEES" | "LEAVES" | "CLAIMS" | "POLICIES" | "TRAINING" | "REPORTS" | "ADMIN"
+  role        String // "SUPER_ADMIN" | "HR_ADMIN" | "DEPT_HEAD" | "EMPLOYEE"
+  module      String // "EMPLOYEES" | "LEAVES" | "CLAIMS" | "POLICIES" | "TRAINING" | "REPORTS" | "ADMIN"
   canView     Boolean  @default(false)
   canCreate   Boolean  @default(false)
   canEdit     Boolean  @default(false)
@@ -934,37 +967,37 @@ model Holiday {
 // ─── LEAVE POLICIES ──────────────────────────────────────────────────────────
 
 model LeavePolicy {
-  id          String            @id @default(cuid())
-  name        String
-  description String?
-  isActive    Boolean           @default(true)
-  carryForward Boolean          @default(false)
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  isActive     Boolean  @default(true)
+  carryForward Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  rules       LeavePolicyRule[]
-  grades      LeavePolicyGrade[]
+  rules  LeavePolicyRule[]
+  grades LeavePolicyGrade[]
 }
 
 model LeavePolicyRule {
-  id              String      @id @default(cuid())
+  id              String    @id @default(cuid())
   policyId        String
   leaveType       LeaveType
   daysPerYear     Float
-  maxCarryForward Float       @default(0)
+  maxCarryForward Float     @default(0)
 
-  policy          LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  policy LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
 
   @@unique([policyId, leaveType])
   @@index([policyId])
 }
 
 model LeavePolicyGrade {
-  id       String      @id @default(cuid())
+  id       String @id @default(cuid())
   policyId String
   grade    String
 
-  policy   LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  policy LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
 
   @@unique([policyId, grade])
   @@index([policyId])
@@ -986,9 +1019,9 @@ model BonusPlan {
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
 
-  employee      Employee           @relation("BonusReceiver",  fields: [employeeId],  references: [id], onDelete: Cascade)
-  appraiser     Employee           @relation("BonusAppraiser", fields: [appraiserId], references: [id])
-  payouts       BonusPayout[]
+  employee  Employee      @relation("BonusReceiver", fields: [employeeId], references: [id], onDelete: Cascade)
+  appraiser Employee      @relation("BonusAppraiser", fields: [appraiserId], references: [id])
+  payouts   BonusPayout[]
 
   @@index([employeeId])
   @@index([appraiserId])
@@ -1007,8 +1040,8 @@ model BonusPayout {
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 
-  plan          BonusPlan         @relation(fields: [planId],     references: [id], onDelete: Cascade)
-  employee      Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  plan     BonusPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  employee Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([planId])
   @@index([employeeId])
@@ -1031,12 +1064,12 @@ model Task {
   attachmentUrl  String?
   attachmentName String?
 
-  assignedBy     Employee      @relation("TaskAssigner", fields: [assignedById], references: [id])
-  assignedTo     Employee      @relation("TaskAssignee", fields: [assignedToId], references: [id])
-  comments       TaskComment[]
+  assignedBy Employee      @relation("TaskAssigner", fields: [assignedById], references: [id])
+  assignedTo Employee      @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  comments   TaskComment[]
 
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([assignedToId])
   @@index([assignedById])
@@ -1045,18 +1078,18 @@ model Task {
 }
 
 model TaskComment {
-  id        String       @id @default(cuid())
-  taskId    String
-  authorId  String
-  body      String
-  parentId  String?
+  id       String  @id @default(cuid())
+  taskId   String
+  authorId String
+  body     String
+  parentId String?
 
-  task      Task         @relation(fields: [taskId],   references: [id], onDelete: Cascade)
-  author    Employee     @relation("TaskCommentAuthor", fields: [authorId], references: [id])
-  parent    TaskComment? @relation("CommentReplies",   fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  replies   TaskComment[] @relation("CommentReplies")
+  task    Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author  Employee      @relation("TaskCommentAuthor", fields: [authorId], references: [id])
+  parent  TaskComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies TaskComment[] @relation("CommentReplies")
 
-  createdAt DateTime     @default(now())
+  createdAt DateTime @default(now())
 
   @@index([taskId])
   @@index([authorId])
@@ -1080,7 +1113,7 @@ model AuditLog {
   userAgent  String?
   createdAt  DateTime @default(now())
 
-  actor      Employee? @relation(fields: [employeeId], references: [id])
+  actor Employee? @relation(fields: [employeeId], references: [id])
 
   @@index([employeeId])
   @@index([entity, entityId])
@@ -1106,24 +1139,24 @@ model Session {
 // ─── ANNOUNCEMENTS ──────────────────────────────────────────────────────────
 
 model Announcement {
-  id             String               @id @default(cuid())
-  title          String
-  body           String
-  type           AnnouncementType     @default(GENERAL)
-  status         AnnouncementStatus   @default(DRAFT)
-  audience       AnnouncementAudience @default(ALL_EMPLOYEES)
-  pinned         Boolean              @default(false)
-  attachments    Json                 @default("[]")
-  expiresAt      DateTime?
-  publishedAt    DateTime?
-  notifiedCount  Int                  @default(0)
-  postedById     String
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  id            String               @id @default(cuid())
+  title         String
+  body          String
+  type          AnnouncementType     @default(GENERAL)
+  status        AnnouncementStatus   @default(DRAFT)
+  audience      AnnouncementAudience @default(ALL_EMPLOYEES)
+  pinned        Boolean              @default(false)
+  attachments   Json                 @default("[]")
+  expiresAt     DateTime?
+  publishedAt   DateTime?
+  notifiedCount Int                  @default(0)
+  postedById    String
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
 
-  postedBy       Employee             @relation("AnnouncementAuthor", fields: [postedById], references: [id])
-  views          AnnouncementView[]
-  acks           AnnouncementAck[]
+  postedBy Employee           @relation("AnnouncementAuthor", fields: [postedById], references: [id])
+  views    AnnouncementView[]
+  acks     AnnouncementAck[]
 
   @@index([status])
   @@index([pinned])
@@ -1132,13 +1165,13 @@ model Announcement {
 }
 
 model AnnouncementView {
-  id             String       @id @default(cuid())
+  id             String   @id @default(cuid())
   announcementId String
   employeeId     String
-  viewedAt       DateTime     @default(now())
+  viewedAt       DateTime @default(now())
 
-  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  employee       Employee     @relation("AnnouncementViewer", fields: [employeeId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation("AnnouncementViewer", fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([announcementId, employeeId])
   @@index([announcementId])
@@ -1146,13 +1179,13 @@ model AnnouncementView {
 }
 
 model AnnouncementAck {
-  id             String       @id @default(cuid())
+  id             String   @id @default(cuid())
   announcementId String
   employeeId     String
-  ackedAt        DateTime     @default(now())
+  ackedAt        DateTime @default(now())
 
-  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  employee       Employee     @relation("AnnouncementAcker", fields: [employeeId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation("AnnouncementAcker", fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([announcementId, employeeId])
   @@index([announcementId])
@@ -1162,22 +1195,22 @@ model AnnouncementAck {
 // ─── PERSONAL TODOS ─────────────────────────────────────────────────────────
 
 model PersonalTodo {
-  id              String        @id @default(cuid())
-  employeeId      String
-  title           String
-  description     String?
-  category        String        @default("General")
-  dueDate         DateTime?
-  priority        TodoPriority  @default(MEDIUM)
-  completed       Boolean       @default(false)
-  completedAt     DateTime?
-  reminderType    ReminderType  @default(NONE)
-  reminderAt      DateTime?
-  googleEventId   String?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id            String       @id @default(cuid())
+  employeeId    String
+  title         String
+  description   String?
+  category      String       @default("General")
+  dueDate       DateTime?
+  priority      TodoPriority @default(MEDIUM)
+  completed     Boolean      @default(false)
+  completedAt   DateTime?
+  reminderType  ReminderType @default(NONE)
+  reminderAt    DateTime?
+  googleEventId String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
-  employee        Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
   @@index([dueDate])
@@ -1185,16 +1218,16 @@ model PersonalTodo {
 }
 
 model GoogleCalendarConnection {
-  id            String   @id @default(cuid())
-  employeeId    String   @unique
-  accessToken   String
-  refreshToken  String
-  expiresAt     DateTime
-  calendarId    String   @default("primary")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String   @id @default(cuid())
+  employeeId   String   @unique
+  accessToken  String
+  refreshToken String
+  expiresAt    DateTime
+  calendarId   String   @default("primary")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
 }
@@ -1207,8 +1240,8 @@ model TeamMembership {
   memberId    String
   addedAt     DateTime @default(now())
 
-  teamOwner   Employee @relation("TeamOwner", fields: [teamOwnerId], references: [id], onDelete: Cascade)
-  member      Employee @relation("TeamMember", fields: [memberId], references: [id], onDelete: Cascade)
+  teamOwner Employee @relation("TeamOwner", fields: [teamOwnerId], references: [id], onDelete: Cascade)
+  member    Employee @relation("TeamMember", fields: [memberId], references: [id], onDelete: Cascade)
 
   @@unique([teamOwnerId, memberId])
   @@index([teamOwnerId])
@@ -1226,7 +1259,7 @@ model EmployeeSalaryConfig {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
 }
@@ -1234,76 +1267,76 @@ model EmployeeSalaryConfig {
 // ─── STUDENTS ────────────────────────────────────────────────────────────────
 
 model Student {
-  id                 String        @id @default(cuid())
-  studentCode        String        @unique
-  email              String        @unique
+  id                 String  @id @default(cuid())
+  studentCode        String  @unique
+  email              String  @unique
   passwordHash       String
-  mustChangePassword Boolean       @default(true)
+  mustChangePassword Boolean @default(true)
 
-  firstName          String
-  lastName           String
-  middleName         String?
-  gender             Gender?
-  dateOfBirth        DateTime?
-  photoUrl           String?
-  phone              String?
-  address            Json?
+  firstName   String
+  lastName    String
+  middleName  String?
+  gender      Gender?
+  dateOfBirth DateTime?
+  photoUrl    String?
+  phone       String?
+  address     Json?
 
-  rollNumber         String?
+  rollNumber String?
 
-  parentName         String?
-  parentPhone        String?
-  parentEmail        String?
-  parentRelation     String?
-  parentOccupation   String?
-  parentAddress      Json?
+  parentName       String?
+  parentPhone      String?
+  parentEmail      String?
+  parentRelation   String?
+  parentOccupation String?
+  parentAddress    Json?
 
-  motherName         String?
-  motherPhone        String?
-  motherEmail        String?
-  motherOccupation   String?
+  motherName       String?
+  motherPhone      String?
+  motherEmail      String?
+  motherOccupation String?
 
-  communicationContact     String?   // FATHER | MOTHER | BOTH | OTHER
+  communicationContact      String? // FATHER | MOTHER | BOTH | OTHER
   communicationContactName  String?
   communicationContactPhone String?
 
-  admissionNumber    String?       @unique
-  admissionDate      DateTime?
-  academicYear       String?
-  schoolId           String?
-  school             School?       @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  nationality        String?       @default("Indian")
+  admissionNumber String?   @unique
+  admissionDate   DateTime?
+  academicYear    String?
+  schoolId        String?
+  school          School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  nationality     String?   @default("Indian")
 
-  totalFee           Float?
-  paidFee            Float?
-  refundAmount       Float?    // total refunded back to the student, sum of StudentRefund rows
-  discountType       String?   // "PERCENTAGE" | "AMOUNT"
-  discountAmount     Float?
-  paymentDate        DateTime?
-  paymentMode        String?
-  receiptNumber      String?
-  paymentNote        String?
+  totalFee       Float?
+  paidFee        Float?
+  refundAmount   Float? // total refunded back to the student, sum of StudentRefund rows
+  discountType   String? // "PERCENTAGE" | "AMOUNT"
+  discountAmount Float?
+  paymentDate    DateTime?
+  paymentMode    String?
+  receiptNumber  String?
+  paymentNote    String?
 
-  gradeId            String?
-  grade              Grade?        @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  gradeId String?
+  grade   Grade?  @relation(fields: [gradeId], references: [id], onDelete: SetNull)
 
-  courseId           String?
-  course             Course?       @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  courseId String?
+  course   Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
 
-  studentBatches     StudentBatch[]
-  batchHistory       StudentBatchHistory[]
+  studentBatches StudentBatch[]
+  batchHistory   StudentBatchHistory[]
 
   initialPasswordHash String?
 
-  instalments        StudentInstalment[]
-  paymentLogs        StudentPaymentLog[]
-  refunds            StudentRefund[]
+  instalments StudentInstalment[]
+  paymentLogs StudentPaymentLog[]
+  refunds     StudentRefund[]
 
-  status             StudentStatus @default(ACTIVE)
-  isArchived         Boolean       @default(false)
+  status     StudentStatus @default(ACTIVE)
+  isArchived Boolean       @default(false)
 
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   sessions            StudentSession[]
   submissions         AssignmentSubmission[]
@@ -1325,7 +1358,7 @@ model StudentSession {
   expiresAt    DateTime
   createdAt    DateTime @default(now())
 
-  student      Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([studentId])
   @@index([expiresAt])
@@ -1348,47 +1381,55 @@ model Location {
 }
 
 model Centre {
-  id        String    @id @default(cuid())
-  name      String    @unique
+  id        String   @id @default(cuid())
+  name      String   @unique
   cityId    String?
-  isActive  Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  city      Location? @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  // Attendance geofence + default hours for non-teaching staff (IST "HH:MM").
+  latitude        Float?
+  longitude       Float?
+  geofenceRadiusM Int     @default(200)
+  defaultInTime   String?
+  defaultOutTime  String?
+
+  city              Location?         @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  attendancePunches AttendancePunch[]
 
   @@index([cityId])
   @@index([isActive])
 }
 
 model Batch {
-  id               String    @id @default(cuid())
-  name             String
-  description      String?
-  locationId       String?
-  academicYear     String
-  startDate        DateTime?
-  schoolId         String?
-  gradeId          String?
-  facultyMentorId  String?
-  schoolIds        String[]  @default([])
-  courseIds        String[]  @default([])
-  targetStrength   Int?
-  isActive         Boolean   @default(true)
-  isArchived       Boolean   @default(false)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  name            String
+  description     String?
+  locationId      String?
+  academicYear    String
+  startDate       DateTime?
+  schoolId        String?
+  gradeId         String?
+  facultyMentorId String?
+  schoolIds       String[]  @default([])
+  courseIds       String[]  @default([])
+  targetStrength  Int?
+  isActive        Boolean   @default(true)
+  isArchived      Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  location        Location? @relation(fields: [locationId],    references: [id], onDelete: SetNull)
-  school          School?   @relation(fields: [schoolId],      references: [id], onDelete: SetNull)
-  grade           Grade?    @relation(fields: [gradeId],       references: [id], onDelete: SetNull)
-  facultyMentor   Employee? @relation("BatchFacultyMentor",    fields: [facultyMentorId], references: [id], onDelete: SetNull)
-  studentBatches  StudentBatch[]
-  batchSubjects   BatchSubject[]
-  batchHistories  StudentBatchHistory[]
-  schedules       ScheduleBatch[]
-  assignments     AssignmentBatch[]
-  examBatches     ExamBatch[]
+  location       Location?             @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  school         School?               @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  grade          Grade?                @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  facultyMentor  Employee?             @relation("BatchFacultyMentor", fields: [facultyMentorId], references: [id], onDelete: SetNull)
+  studentBatches StudentBatch[]
+  batchSubjects  BatchSubject[]
+  batchHistories StudentBatchHistory[]
+  schedules      ScheduleBatch[]
+  assignments    AssignmentBatch[]
+  examBatches    ExamBatch[]
 
   @@index([academicYear])
   @@index([isActive])
@@ -1398,16 +1439,16 @@ model Batch {
 }
 
 model StudentBatchHistory {
-  id           String    @id @default(cuid())
+  id           String   @id @default(cuid())
   studentId    String
   batchId      String?
   batchName    String
   academicYear String?
   assignedAt   DateTime
-  removedAt    DateTime  @default(now())
+  removedAt    DateTime @default(now())
 
-  student      Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  batch        Batch?    @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch   Batch?  @relation(fields: [batchId], references: [id], onDelete: SetNull)
 
   @@index([studentId])
 }
@@ -1418,8 +1459,8 @@ model StudentBatch {
   batchId   String
   joinedAt  DateTime @default(now())
 
-  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  batch     Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch   Batch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, batchId])
   @@index([studentId])
@@ -1432,29 +1473,34 @@ model Subject {
   name        String
   description String?
   isActive    Boolean  @default(true)
+  // Head of the subject (HoD): approves exam blueprints for this subject unless
+  // an exam names someone else for the paper.
+  headId      String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  batchSubjects BatchSubject[]
-  schedules     Schedule[]
-  assignments   Assignment[]
-  examSubjects  ExamSubject[]
+  head                 Employee?             @relation("SubjectHead", fields: [headId], references: [id], onDelete: SetNull)
+  batchSubjects        BatchSubject[]
+  schedules            Schedule[]
+  assignments          Assignment[]
+  examSubjects         ExamSubject[]
   examTemplateSubjects ExamTemplateSubject[]
+  curricula            Curriculum[]
 
   @@index([isActive])
 }
 
 model BatchSubject {
-  id         String    @id @default(cuid())
+  id         String  @id @default(cuid())
   batchId    String
   subjectId  String
   employeeId String?
 
-  batch      Batch     @relation(fields: [batchId],    references: [id], onDelete: Cascade)
-  subject    Subject   @relation(fields: [subjectId],  references: [id], onDelete: Cascade)
-  employee   Employee? @relation("FacultySubjects",    fields: [employeeId], references: [id], onDelete: SetNull)
+  batch    Batch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject  Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  employee Employee? @relation("FacultySubjects", fields: [employeeId], references: [id], onDelete: SetNull)
 
-  createdAt  DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   @@unique([batchId, subjectId])
   @@index([batchId])
@@ -1486,6 +1532,51 @@ model TargetExam {
   @@index([isActive])
 }
 
+// A syllabus for one subject at one grade under one board (e.g. Physics · XI ·
+// JEE/NEET): a chapter → topic → subtopic outline, imported from xlsx or built row
+// by row in Academic Settings → Curriculum. Exam forms offer it as topic choices.
+model Curriculum {
+  id        String   @id @default(cuid())
+  subjectId String
+  gradeId   String
+  board     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subject Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  grade   Grade            @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  items   CurriculumItem[]
+
+  @@unique([subjectId, gradeId, board])
+  @@index([gradeId])
+}
+
+enum CurriculumLevel {
+  CHAPTER
+  TOPIC
+  SUBTOPIC
+}
+
+// One node of the outline. Chapters have no parent; a topic's parent is a
+// chapter; a subtopic's parent is a topic. Siblings are ordered by sortOrder.
+model CurriculumItem {
+  id           String          @id @default(cuid())
+  curriculumId String
+  parentId     String?
+  level        CurriculumLevel
+  name         String
+  sortOrder    Int             @default(0)
+  createdAt    DateTime        @default(now())
+
+  curriculum Curriculum       @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  parent     CurriculumItem?  @relation("CurriculumTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children   CurriculumItem[] @relation("CurriculumTree")
+
+  @@index([curriculumId, sortOrder])
+  @@index([parentId])
+}
+
 model Grade {
   id        String   @id @default(cuid())
   name      String   @unique
@@ -1496,6 +1587,7 @@ model Grade {
 
   students  Student[]
   batches   Batch[]
+  curricula Curriculum[]
 }
 
 model Course {
@@ -1509,40 +1601,40 @@ model Course {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  students         Student[]
-  instalmentPlans  InstalmentPlan[]
+  students        Student[]
+  instalmentPlans InstalmentPlan[]
 
   @@index([isActive])
 }
 
 model InstalmentPlan {
-  id          String               @id @default(cuid())
+  id          String   @id @default(cuid())
   name        String
   courseId    String?
   description String?
-  isActive    Boolean              @default(true)
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  course      Course?              @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  items       InstalmentPlanItem[]
+  course Course?              @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  items  InstalmentPlanItem[]
 
   @@index([courseId])
   @@index([isActive])
 }
 
 model InstalmentPlanItem {
-  id                String         @id @default(cuid())
+  id                String    @id @default(cuid())
   planId            String
   instalmentNo      Int
   label             String?
   amount            Float
   daysFromAdmission Int?
   dueDate           DateTime?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  plan              InstalmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  plan InstalmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
   @@index([planId])
 }
@@ -1562,8 +1654,8 @@ model StudentInstalment {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  student      Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  paymentLogs  StudentPaymentLog[]
+  student     Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  paymentLogs StudentPaymentLog[]
 
   @@index([studentId])
 }
@@ -1579,8 +1671,8 @@ model StudentPaymentLog {
   note          String?
   createdAt     DateTime  @default(now())
 
-  student       Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  instalment    StudentInstalment? @relation(fields: [instalmentId], references: [id], onDelete: SetNull)
+  student    Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  instalment StudentInstalment? @relation(fields: [instalmentId], references: [id], onDelete: SetNull)
 
   @@index([studentId])
 }
@@ -1589,16 +1681,16 @@ model StudentPaymentLog {
 // is one refund; their sum is mirrored on Student.refundAmount the way payment
 // logs are mirrored on Student.paidFee.
 model StudentRefund {
-  id            String    @id @default(cuid())
-  studentId     String
-  amount        Float
-  refundMode    String?
-  refundDate    DateTime?
+  id              String    @id @default(cuid())
+  studentId       String
+  amount          Float
+  refundMode      String?
+  refundDate      DateTime?
   referenceNumber String?
-  reason        String?
-  createdAt     DateTime  @default(now())
+  reason          String?
+  createdAt       DateTime  @default(now())
 
-  student       Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([studentId])
 }
@@ -1612,8 +1704,8 @@ model School {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  students  Student[]
-  batches   Batch[]
+  students Student[]
+  batches  Batch[]
 
   @@index([isActive])
 }
@@ -1628,7 +1720,7 @@ model DirectoryEntry {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([displayOrder])
 }
@@ -1654,12 +1746,12 @@ model Schedule {
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  subject      Subject?       @relation(fields: [subjectId],  references: [id], onDelete: SetNull)
-  employee     Employee?      @relation("FacultySchedules", fields: [employeeId], references: [id], onDelete: SetNull)
-  location     Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  batches      ScheduleBatch[]
-  attendances  ScheduleAttendance[]
-  assignments  Assignment[]
+  subject     Subject?             @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  employee    Employee?            @relation("FacultySchedules", fields: [employeeId], references: [id], onDelete: SetNull)
+  location    Location?            @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  batches     ScheduleBatch[]
+  attendances ScheduleAttendance[]
+  assignments Assignment[]
 
   @@index([date])
   @@index([status])
@@ -1678,8 +1770,8 @@ model ScheduleAttendance {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  student    Student  @relation(fields: [studentId],  references: [id], onDelete: Cascade)
+  schedule Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([scheduleId, studentId])
   @@index([scheduleId])
@@ -1687,12 +1779,12 @@ model ScheduleAttendance {
 }
 
 model ScheduleBatch {
-  id         String   @id @default(cuid())
+  id         String @id @default(cuid())
   scheduleId String
   batchId    String
 
-  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  batch      Batch    @relation(fields: [batchId],    references: [id], onDelete: Cascade)
+  schedule Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  batch    Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
   @@unique([scheduleId, batchId])
   @@index([scheduleId])
@@ -1718,7 +1810,7 @@ model Assignment {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  subject     Subject?               @relation(fields: [subjectId],  references: [id], onDelete: SetNull)
+  subject     Subject?               @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   employee    Employee?              @relation("FacultyAssignments", fields: [employeeId], references: [id], onDelete: SetNull)
   schedule    Schedule?              @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
   batches     AssignmentBatch[]
@@ -1733,12 +1825,12 @@ model Assignment {
 }
 
 model AssignmentBatch {
-  id           String     @id @default(cuid())
+  id           String @id @default(cuid())
   assignmentId String
   batchId      String
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  batch      Batch      @relation(fields: [batchId],      references: [id], onDelete: Cascade)
+  batch      Batch      @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
   @@unique([assignmentId, batchId])
   @@index([assignmentId])
@@ -1758,7 +1850,7 @@ model AssignmentSubmission {
   updatedAt      DateTime         @updatedAt
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  student    Student    @relation(fields: [studentId],    references: [id], onDelete: Cascade)
+  student    Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([assignmentId, studentId])
   @@index([assignmentId])
@@ -1772,8 +1864,15 @@ model Exam {
   id           String     @id @default(cuid())
   academicYear String
   name         String
+  // <4 letters><ddmmyy of examDate>, e.g. JMWT211126. Optional, and deliberately not
+  // unique: the same paper run at several centres is entered as one exam per centre.
+  code         String?
   numPapers    Int        @default(1)
   numSubjects  Int        @default(1)
+  // Paper → sections → subjects → question ranges, as built on the New Exam form
+  // (ExamLayout in @cadb/types). The ExamSubject rows are derived from it; null on
+  // exams made before layouts existed.
+  layout       Json?
   examDate     DateTime   @db.Date
   startTime    String
   endTime      String
@@ -1783,13 +1882,32 @@ model Exam {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  batches  ExamBatch[]
-  subjects ExamSubject[]
-  results  ExamResult[]
+  // ── Exam operations tracking (all nullable: an exam with no examTypeId is an
+  // ordinary assessment and behaves exactly as before) ──
+  examTypeId          String?
+  mode                ExamMode?
+  controllerId        String?
+  executiveId         String?
+  // Students see marks only once this is set. Untracked exams get it at
+  // creation; tracked exams get it when their RELEASE_RESULTS stage is done.
+  resultsReleasedAt   DateTime?
+  resultsReleasedById String?
+  studentsNotifiedAt  DateTime?
+
+  batches      ExamBatch[]
+  subjects     ExamSubject[]
+  results      ExamResult[]
+  examType     ExamType?         @relation(fields: [examTypeId], references: [id], onDelete: Restrict)
+  controller   Employee?         @relation("ExamController", fields: [controllerId], references: [id], onDelete: SetNull)
+  executive    Employee?         @relation("ExamExecutive", fields: [executiveId], references: [id], onDelete: SetNull)
+  subjectTeams ExamSubjectTeam[]
+  stages       ExamStage[]
 
   @@index([academicYear])
   @@index([status])
   @@index([examDate])
+  @@index([examTypeId])
+  @@index([code])
 }
 
 model ExamSubject {
@@ -1801,7 +1919,7 @@ model ExamSubject {
   topics      String?
   maxMarks    Float?
 
-  exam    Exam     @relation(fields: [examId],    references: [id], onDelete: Cascade)
+  exam    Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
   subject Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
 
   @@unique([examId, paperNum, subjectSlot])
@@ -1814,7 +1932,7 @@ model ExamBatch {
   examId  String
   batchId String
 
-  exam  Exam  @relation(fields: [examId],  references: [id], onDelete: Cascade)
+  exam  Exam  @relation(fields: [examId], references: [id], onDelete: Cascade)
   batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
   @@unique([examId, batchId])
@@ -1831,6 +1949,8 @@ model ExamTemplate {
   numPapers   Int      @default(1)
   numSubjects Int      @default(1)
   totalMarks  Int?
+  // Same shape as Exam.layout, without topics. Null on templates saved before layouts.
+  layout      Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -1846,7 +1966,7 @@ model ExamTemplateSubject {
   maxMarks    Float?
 
   template ExamTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  subject  Subject?     @relation(fields: [subjectId],  references: [id], onDelete: SetNull)
+  subject  Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
 
   @@unique([templateId, paperNum, subjectSlot])
   @@index([templateId])
@@ -1862,8 +1982,8 @@ model ExamResult {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  exam    Exam    @relation(fields: [examId],    references: [id], onDelete: Cascade)
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  exam    Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
   marks   ExamMark[]
 
   @@unique([examId, studentId])
@@ -1887,20 +2007,20 @@ model ExamMark {
 // ─── PTM (Parent–Teacher Meeting) ────────────────────────────────────────────
 
 model PTM {
-  id          String        @id @default(cuid())
+  id          String    @id @default(cuid())
   studentId   String
-  date        DateTime      @db.Date
-  startTime   String        // "HH:MM" 24-hr
-  endTime     String?       // optional
+  date        DateTime  @db.Date
+  startTime   String // "HH:MM" 24-hr
+  endTime     String? // optional
   venue       String?
   agenda      String?
-  status      PTMStatus     @default(SCHEDULED)
-  notes       String?       // post-meeting general discussion notes
+  status      PTMStatus @default(SCHEDULED)
+  notes       String? // post-meeting general discussion notes
   createdById String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  student     Student         @relation(fields: [studentId],   references: [id], onDelete: Cascade)
+  student     Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
   createdBy   Employee?       @relation("PTMCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   attendees   PTMAttendee[]
   actionItems PTMActionItem[]
@@ -1915,7 +2035,7 @@ model PTMAttendee {
   employeeId String
   createdAt  DateTime @default(now())
 
-  ptm      PTM      @relation(fields: [ptmId],      references: [id], onDelete: Cascade)
+  ptm      PTM      @relation(fields: [ptmId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([ptmId, employeeId])
@@ -1955,47 +2075,47 @@ enum FeedbackType {
 }
 
 enum FeedbackStatus {
-  OPEN              // submitted, awaiting admin
-  RESPONDED         // admin replied, awaiting student
-  CLOSED            // closed by admin
+  OPEN // submitted, awaiting admin
+  RESPONDED // admin replied, awaiting student
+  CLOSED // closed by admin
   CLOSED_BY_STUDENT // student closed it ("Closed by sender" from admin POV)
 }
 
 model StudentFeedback {
-  id           String         @id @default(cuid())
-  studentId    String
-  student      Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
-  type         FeedbackType
-  message      String         @db.Text   // the original submission message
-  status       FeedbackStatus @default(OPEN)
+  type    FeedbackType
+  message String         @db.Text // the original submission message
+  status  FeedbackStatus @default(OPEN)
 
-  retractedAt  DateTime?      // soft-delete: student permanently removed it
-  adminNote    String?        // kept for migration compat (use messages instead)
+  retractedAt DateTime? // soft-delete: student permanently removed it
+  adminNote   String? // kept for migration compat (use messages instead)
 
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  messages     FeedbackMessage[]
+  messages FeedbackMessage[]
 
   @@index([studentId])
   @@index([status])
 }
 
 model FeedbackMessage {
-  id             String          @id @default(cuid())
-  feedbackId     String
-  feedback       StudentFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  id         String          @id @default(cuid())
+  feedbackId String
+  feedback   StudentFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
 
-  senderType     String          // "STUDENT" | "ADMIN"
-  senderId       String          // studentId or employeeId
-  senderName     String          // denormalized full name
+  senderType String // "STUDENT" | "ADMIN"
+  senderId   String // studentId or employeeId
+  senderName String // denormalized full name
 
-  message        String          @db.Text
+  message        String  @db.Text
   attachmentUrl  String?
   attachmentName String?
 
-  createdAt      DateTime        @default(now())
+  createdAt DateTime @default(now())
 
   @@index([feedbackId])
 }
@@ -2005,31 +2125,29 @@ model FeedbackMessage {
 enum NotificationChannel {
   EMAIL
   WHATSAPP
-  IN_APP    // the bell in the app — "delivered" the moment the row is written
+  IN_APP // the bell in the app — "delivered" the moment the row is written
 }
 
 enum NotificationStatus {
-  PENDING   // queued, waiting for the dispatcher
-  SENDING   // claimed by a dispatcher run — guards against double delivery
+  PENDING // queued, waiting for the dispatcher
+  SENDING // claimed by a dispatcher run — guards against double delivery
   SENT
-  FAILED    // gave up: permanent rejection, or attempts exhausted
-  SKIPPED   // channel not configured, or the recipient opted out
+  FAILED // gave up: permanent rejection, or attempts exhausted
+  SKIPPED // channel not configured, or the recipient opted out
 }
 
 /**
  * Super-Admin kill switches for the outbox, one row per event plus a reserved
  * `GLOBAL` row that gates everything.
- *
  * Checked at ENQUEUE time, not at dispatch: a disabled channel writes no row at
  * all. That keeps the outbox a record of what was genuinely attempted, and means
  * re-enabling a channel starts the next event rather than flushing a backlog of
  * stale notices nobody wants any more.
- *
  * A missing row means enabled — new events light up by default rather than
  * silently going nowhere until someone notices the table is short a row.
  */
 model NotificationSetting {
-  event           String   @id   // "GLOBAL" | "LEAVE_APPLIED" | "CLAIM_SUBMITTED" | ...
+  event           String   @id // "GLOBAL" | "LEAVE_APPLIED" | "CLAIM_SUBMITTED" | ...
   emailEnabled    Boolean  @default(true)
   whatsappEnabled Boolean  @default(true)
   inAppEnabled    Boolean  @default(true)
@@ -2042,14 +2160,13 @@ model NotificationSetting {
  * that causes it, then delivered out-of-band by the dispatcher. Persisting
  * first is the point: it survives a crash mid-send, gives retries somewhere to
  * live, and leaves a queryable record of who was told what and when.
- *
  * `destination` is frozen at enqueue time on purpose — the address the message
  * actually went to, not whatever the employee record says today.
  */
 model Notification {
   id            String              @id @default(cuid())
   channel       NotificationChannel
-  event         String              // LEAVE_APPLIED | LEAVE_CANCEL_REQUESTED | LEAVE_APPROVED | LEAVE_REJECTED
+  event         String // LEAVE_APPLIED | LEAVE_CANCEL_REQUESTED | LEAVE_APPROVED | LEAVE_REJECTED
   recipientId   String?
   destination   String
   payload       Json
@@ -2058,7 +2175,7 @@ model Notification {
   lastError     String?
   nextAttemptAt DateTime            @default(now())
   sentAt        DateTime?
-  entityType    String?             // "LeaveApplication"
+  entityType    String? // "LeaveApplication"
   entityId      String?
   // IN_APP only: when the recipient opened it, and when they cleared it from
   // their bell. Clearing is a soft dismiss — the delivery record is the same
@@ -2068,7 +2185,7 @@ model Notification {
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 
-  recipient     Employee?           @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
+  recipient Employee? @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
 
   @@index([status, nextAttemptAt])
   @@index([recipientId])
@@ -2085,9 +2202,9 @@ model Notification {
 // actually private — Drive itself is never shared with viewers.
 
 enum ResourceVisibility {
-  PRIVATE      // owner only — not even Super Admins
-  ALL_STAFF    // everyone holding RESOURCES.canView
-  DEPARTMENTS  // members of the departments in ResourceDepartment
+  PRIVATE // owner only — not even Super Admins
+  ALL_STAFF // everyone holding RESOURCES.canView
+  DEPARTMENTS // members of the departments in ResourceDepartment
 }
 
 enum ResourceItemKind {
@@ -2097,21 +2214,21 @@ enum ResourceItemKind {
 }
 
 enum ResourceItemStatus {
-  UPLOADING  // Drive upload session handed to the browser, not yet confirmed
+  UPLOADING // Drive upload session handed to the browser, not yet confirmed
   READY
 }
 
 model ResourceCategory {
-  id          String   @id @default(cuid())
-  name        String   @unique
+  id            String   @id @default(cuid())
+  name          String   @unique
   /// The six seeded categories. They can be renamed but not deleted.
-  isDefault   Boolean  @default(false)
-  sortOrder   Int      @default(100)
+  isDefault     Boolean  @default(false)
+  sortOrder     Int      @default(100)
   /// Drive folder grouping this category's resource folders. Created lazily.
   driveFolderId String?
-  createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   resources Resource[]
 }
@@ -2154,24 +2271,24 @@ model ResourceDepartment {
 }
 
 model ResourceItem {
-  id            String             @id @default(cuid())
-  resourceId    String
+  id          String             @id @default(cuid())
+  resourceId  String
   /// Containing folder; null = top level of the resource.
-  parentId      String?
-  kind          ResourceItemKind
-  status        ResourceItemStatus @default(READY)
-  name          String
+  parentId    String?
+  kind        ResourceItemKind
+  status      ResourceItemStatus @default(READY)
+  name        String
   /// LINK only.
-  url           String?
+  url         String?
   /// FILE: the Drive file. FOLDER: the mirrored Drive folder (lazy).
-  driveFileId   String?
-  mimeType      String?
-  sizeBytes     BigInt?
-  isHidden      Boolean            @default(false)
-  createdById   String
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  deletedAt     DateTime?
+  driveFileId String?
+  mimeType    String?
+  sizeBytes   BigInt?
+  isHidden    Boolean            @default(false)
+  createdById String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  deletedAt   DateTime?
 
   resource  Resource       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   parent    ResourceItem?  @relation("ResourceItemTree", fields: [parentId], references: [id], onDelete: Cascade)
@@ -2180,4 +2297,510 @@ model ResourceItem {
 
   @@index([resourceId, parentId])
   @@index([status, createdAt])
+}
+
+// ─── EXAM OPERATIONS ─────────────────────────────────────────────────────────
+// Tracks how an exam is run, from calendar to closure. Each exam with a type
+// gets a set of stages copied from that type's template. Every stage has one
+// owner, a planned date counted from the exam date, and a status. Template edits
+// never touch exams already created: stages are snapshots.
+
+enum ExamMode {
+  PEN_PAPER // paper stored on the Drive, printed and dispatched
+  ONLINE // computer-based test hosted on Learnyst
+  HYBRID // both: a printed paper and a Learnyst test (PPT + CBT)
+}
+
+enum ExamTeamRole {
+  CONTROLLER // Controller of Examinations
+  EXECUTIVE // Examination Executive
+  VIEWER // sees the Exam Board and every exam, read-only
+}
+
+enum ExamStageOwnerRole {
+  CONTROLLER
+  EXECUTIVE
+  PAPER_SETTER
+  REVIEWER
+  EVALUATOR // evaluates one subject's answer sheets and enters its marks
+}
+
+enum ExamStageScope {
+  EXAM // one stage for the whole exam
+  SUBJECT // one stage per paper/subject slot (setting, review, freeze...)
+}
+
+enum ExamStageStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  PENDING_APPROVAL // submitted by the owner; waiting for the approver
+  DONE
+  BYPASSED // skipped by the Controller with a recorded reason
+}
+
+// Who must sign a stage off before it counts as done. null = the owner closes it.
+enum ExamStageApprover {
+  SUBJECT_HEAD // the paper's approver on the exam, else the subject's head, else the Controller
+  CONTROLLER // the exam's Controller
+  BATCH_TEACHERS // every teacher of the subject in the exam's batches (one sign-off each)
+}
+
+// One teacher's sign-off on a BATCH_TEACHERS stage.
+enum ExamSignoffStatus {
+  PENDING
+  APPROVED
+  SENT_BACK
+  BYPASSED // waived by the Controller with a reason
+}
+
+// Structured input a stage collects instead of a bare "done".
+enum ExamStageForm {
+  BLUEPRINT // marks, question count and type per syllabus chapter + difficulty mix
+}
+
+// What the system does when a stage is marked done.
+enum ExamStageAction {
+  NOTIFY_STUDENTS // email the exam notice + syllabus to students and parents
+  RELEASE_RESULTS // make marks visible on the student portal + email scores
+}
+
+// The standing exam team, set by Super Admin. Faculty who set and review papers
+// are not listed here; they are assigned per exam.
+model ExamTeamMember {
+  id         String       @id @default(cuid())
+  employeeId String       @unique
+  role       ExamTeamRole
+  createdAt  DateTime     @default(now())
+
+  employee Employee @relation("ExamTeamMember", fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+// Exam types and their timings are parameters, set per academic year.
+model ExamType {
+  id           String   @id @default(cuid())
+  academicYear String
+  name         String
+  description  String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  stages ExamStageTemplate[]
+  exams  Exam[]
+
+  @@unique([academicYear, name])
+  @@index([academicYear])
+}
+
+model ExamStageTemplate {
+  id          String             @id @default(cuid())
+  examTypeId  String
+  sequenceNo  Int
+  name        String
+  description String?
+  offsetDays  Int // negative = before the exam, positive = after
+  ownerRole   ExamStageOwnerRole
+  scope       ExamStageScope     @default(EXAM)
+  mode        ExamMode? // null = applies to both modes
+  action      ExamStageAction?
+  canBypass   Boolean            @default(false)
+  approver    ExamStageApprover?
+  form        ExamStageForm?
+
+  examType ExamType @relation(fields: [examTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([examTypeId, sequenceNo])
+  @@index([examTypeId])
+}
+
+// Who sets and who reviews each paper/subject slot. Keyed by slot rather than
+// by ExamSubject.id because editing an assessment recreates its ExamSubject rows.
+model ExamSubjectTeam {
+  id          String  @id @default(cuid())
+  examId      String
+  paperNum    Int
+  subjectSlot Int
+  setterId    String?
+  reviewerId  String?
+  // Approves this paper's blueprint. Blank = the subject's head.
+  approverId  String?
+  // Evaluates this subject's answer sheets, within the evaluation window. The
+  // window's end is the evaluation stage's deadline for the subject.
+  evaluatorId   String?
+  evalStartDate DateTime? @db.Date
+  evalEndDate   DateTime? @db.Date
+
+  exam      Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
+  setter    Employee? @relation("ExamPaperSetter", fields: [setterId], references: [id], onDelete: SetNull)
+  reviewer  Employee? @relation("ExamPaperReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  approver  Employee? @relation("ExamPaperApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  evaluator Employee? @relation("ExamPaperEvaluator", fields: [evaluatorId], references: [id], onDelete: SetNull)
+
+  @@unique([examId, paperNum, subjectSlot])
+  @@index([examId])
+  @@index([setterId])
+  @@index([reviewerId])
+  @@index([approverId])
+  @@index([evaluatorId])
+}
+
+model ExamStage {
+  id                 String             @id @default(cuid())
+  examId             String
+  templateId         String?
+  sequenceNo         Int
+  name               String
+  description        String?
+  ownerRole          ExamStageOwnerRole
+  scope              ExamStageScope
+  action             ExamStageAction?
+  canBypass          Boolean            @default(false)
+  approver           ExamStageApprover?
+  form               ExamStageForm?
+  // The form's answers (for BLUEPRINT: { maxMarks, chapters[], difficulty }).
+  formData           Json?
+  // Who must approve it — resolved when the owner submits, refreshed by sync.
+  approverId         String?
+  submittedAt        DateTime?
+  offsetDays         Int
+  // 0/0 for exam-wide stages, so the unique key below works for both scopes.
+  paperNum           Int                @default(0)
+  subjectSlot        Int                @default(0)
+  subjectLabel       String?
+  plannedDate        DateTime           @db.Date
+  ownerId            String?
+  // Set when someone reassigns the owner by hand, so later team changes don't undo it.
+  ownerOverridden    Boolean            @default(false)
+  status             ExamStageStatus    @default(NOT_STARTED)
+  startedAt          DateTime?
+  completedAt        DateTime?
+  completedById      String?
+  remarks            String?
+  evidenceUrl        String?
+  bypassReason       String?
+  reminderSentAt     DateTime?
+  overdueAlertSentAt DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  exam           Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
+  owner          Employee?          @relation("ExamStageOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  approverPerson Employee?          @relation("ExamStageApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  events         ExamStageEvent[]
+  signoffs       ExamStageSignoff[]
+
+  @@unique([examId, sequenceNo, paperNum, subjectSlot])
+  @@index([examId])
+  @@index([ownerId, status])
+  @@index([approverId, status])
+  @@index([plannedDate])
+}
+
+// Per-teacher approval on a stage approved by BATCH_TEACHERS (the syllabus
+// sign-off). One row per person who must sign: the subject's teacher in each of
+// the exam's batches, or the fallback (subject head, else Controller) for a
+// batch with no teacher. The stage closes when every row is APPROVED/BYPASSED.
+model ExamStageSignoff {
+  id             String            @id @default(cuid())
+  stageId        String
+  employeeId     String
+  status         ExamSignoffStatus @default(PENDING)
+  // Batches this person signs for (names, for display).
+  batchNames     String[]          @default([])
+  // Signing because a batch has no teacher for the subject.
+  fallback       Boolean           @default(false)
+  // The chapters this sign-off applies to (normalised key). An approval only
+  // carries over to a resubmission if the chapters are unchanged.
+  approvedTopics String?
+  comment        String?
+  decidedAt      DateTime?
+  decidedById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  stage    ExamStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  employee Employee  @relation("ExamStageSignoffs", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([stageId, employeeId])
+  @@index([employeeId, status])
+}
+
+// Append-only history of every change to a stage: who, what, when, why.
+model ExamStageEvent {
+  id         String   @id @default(cuid())
+  stageId    String
+  actorId    String?
+  actorName  String
+  action     String // STARTED | DONE | BYPASSED | REOPENED | OWNER_CHANGED | RESCHEDULED | UPDATED | SUBMITTED | APPROVED | SENT_BACK | WITHDRAWN
+  fromStatus String?
+  toStatus   String?
+  note       String?
+  createdAt  DateTime @default(now())
+
+  stage ExamStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+
+  @@index([stageId])
+}
+
+// ─── VENDOR MANAGEMENT ───────────────────────────────────────────────────────
+//
+// Two flows. Onboarding: a vendor is registered, then approved by whoever holds
+// VENDORS.canApprove before anyone can raise a payment against it. Payments: a
+// request is raised against an ACTIVE vendor, approved by the designated
+// authority (VENDOR_PAYMENTS.canApprove), and then settled by Accounts
+// (VENDOR_PAYMENTS.canEdit), who record one transaction per remittance.
+
+enum VendorStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  INACTIVE
+}
+
+enum VendorPaymentStatus {
+  PENDING_APPROVAL
+  /// Approved — cleared for payment, waiting on Accounts.
+  APPROVED
+  PARTIALLY_PAID
+  PAID
+  REJECTED
+  CANCELLED
+}
+
+enum VendorPaymentMode {
+  NEFT
+  RTGS
+  IMPS
+  UPI
+  CHEQUE
+  DD
+  CASH
+  CARD
+  OTHER
+}
+
+model Vendor {
+  id            String  @id @default(cuid())
+  /// VEN-0001, sequential.
+  vendorCode    String  @unique
+  legalName     String
+  tradeName     String?
+  category      String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  city          String?
+  state         String?
+  pincode       String?
+  /// Unique when present: one GST registration is one vendor.
+  gstin         String? @unique
+  pan           String?
+  udyamNumber   String?
+  paymentTermsDays Int?
+
+  bankAccountName   String?
+  bankAccountNumber String?
+  bankIfsc          String?
+  bankName          String?
+  bankBranch        String?
+  upiId             String?
+
+  notes        String?
+  status       VendorStatus @default(PENDING_APPROVAL)
+  /// Why the vendor is awaiting (re-)approval, rejected or inactive.
+  statusNote   String?
+  createdById  String
+  /// Whoever last sent the vendor for (re-)approval. They may not approve it themselves.
+  submittedById String?
+  reviewedById String?
+  reviewedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdBy  Employee         @relation("VendorCreatedBy", fields: [createdById], references: [id])
+  reviewedBy Employee?        @relation("VendorReviewedBy", fields: [reviewedById], references: [id])
+  documents  VendorDocument[]
+  payments   VendorPayment[]
+
+  @@index([status])
+  @@index([category])
+}
+
+/// Files kept outside the public /uploads tree and served only through an
+/// authenticated route — they carry PAN cards, cancelled cheques and invoices.
+model VendorDocument {
+  id           String   @id @default(cuid())
+  vendorId     String
+  /// Set for invoices and payment proofs; null for onboarding documents.
+  paymentId    String?
+  /// GST_CERTIFICATE | PAN_CARD | CANCELLED_CHEQUE | AGREEMENT | MSME_CERTIFICATE | INVOICE | PAYMENT_PROOF | OTHER
+  docType      String
+  fileName     String
+  storedName   String
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  vendor     Vendor         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  payment    VendorPayment? @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  uploadedBy Employee       @relation("VendorDocUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([vendorId])
+  @@index([paymentId])
+}
+
+model VendorPayment {
+  id             String              @id @default(cuid())
+  /// VP-YYYYMM-0001, sequential within the month.
+  paymentNumber  String              @unique
+  vendorId       String
+  invoiceNumber  String?
+  invoiceDate    DateTime?           @db.Date
+  dueDate        DateTime?           @db.Date
+  description    String
+  amount         Float
+  departmentId   String?
+  status         VendorPaymentStatus @default(PENDING_APPROVAL)
+
+  requestedById  String
+  approverId     String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  cancelledAt    DateTime?
+  cancelReason   String?
+
+  /// Running totals of the transactions below, kept in step on every write.
+  paidAmount     Float               @default(0)
+  tdsAmount      Float               @default(0)
+  paidAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  vendor       Vendor                     @relation(fields: [vendorId], references: [id])
+  department   Department?                @relation(fields: [departmentId], references: [id])
+  requestedBy  Employee                   @relation("VendorPaymentRequester", fields: [requestedById], references: [id])
+  approver     Employee?                  @relation("VendorPaymentApprover", fields: [approverId], references: [id])
+  transactions VendorPaymentTransaction[]
+  documents    VendorDocument[]
+
+  @@index([vendorId])
+  @@index([status])
+  @@index([requestedById])
+}
+
+/// One remittance by Accounts against an approved request. Several are allowed
+/// (part payments); the request is PAID once paid + TDS covers the amount.
+model VendorPaymentTransaction {
+  id             String            @id @default(cuid())
+  paymentId      String
+  amount         Float
+  /// Tax deducted at source on this remittance; counts towards settling the request.
+  tdsAmount      Float             @default(0)
+  mode           VendorPaymentMode
+  transactionRef String?
+  paymentDate    DateTime          @db.Date
+  remarks        String?
+  recordedById   String
+  createdAt      DateTime          @default(now())
+
+  payment    VendorPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  recordedBy Employee      @relation("VendorTxnRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([paymentId])
+  @@index([paymentDate])
+}
+
+// ─── STAFF ATTENDANCE (WhatsApp IN / OUT) ────────────────────────────────────
+
+/// How an employee's day is judged on time or late.
+enum AttendanceMode {
+  FACULTY     // first class start / last class end at the centre, from Schedule
+  FIXED_HOURS // centre default in/out, or the employee's own override
+  REMOTE      // work from home: a punch at least every 2 hours between IN and OUT
+}
+
+enum AttendancePunchType {
+  IN
+  OUT
+  PUNCH // work-from-home check-in between IN and OUT
+}
+
+enum AttendanceSource {
+  WHATSAPP
+  MANUAL // entered by HR, e.g. the employee's phone was dead
+}
+
+/// One IN / OUT / PUNCH. Day status (on time, late, early departure) is computed
+/// on read from these plus the schedule, so a later schedule edit is reflected.
+model AttendancePunch {
+  id          String              @id @default(cuid())
+  employeeId  String
+  /// IST calendar day the punch belongs to.
+  date        DateTime            @db.Date
+  type        AttendancePunchType
+  at          DateTime
+  latitude    Float?
+  longitude   Float?
+  /// Nearest centre with coordinates, and the distance to it.
+  centreId    String?
+  distanceM   Int?
+  /// Further than the nearest centre's geofence radius. Recorded, but flagged.
+  offSite     Boolean             @default(false)
+  /// Integrity hints: PICKED_PLACE (a named place chosen, not a GPS fix), etc.
+  flags       String[]            @default([])
+  /// Place name WhatsApp sent with a picked place (null for a current-location share).
+  placeName   String?
+  /// WhatsApp's address for a picked place, else a Google reverse-geocoded address.
+  placeAddress String?
+  source      AttendanceSource    @default(WHATSAPP)
+  /// Meta message id. Unique, because Meta re-delivers webhooks.
+  waMessageId String?             @unique
+  note        String?
+  createdById String?
+  createdAt   DateTime            @default(now())
+
+  employee  Employee  @relation("AttendancePunchEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  centre    Centre?   @relation(fields: [centreId], references: [id], onDelete: SetNull)
+  createdBy Employee? @relation("AttendancePunchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([date])
+}
+
+/// Per-number WhatsApp conversation state: which action is waiting for a location.
+model AttendanceConversation {
+  /// E.164, e.g. +919876543210
+  phone          String               @id
+  employeeId     String?
+  pendingAction  AttendancePunchType?
+  pendingSince   DateTime?
+  /// Failed tries for the pending action. Second failure is logged and abandoned.
+  attempts       Int                  @default(0)
+  lastMessageId  String?
+  /// WhatsApp only allows free-form replies within 24h of the person's last message.
+  lastInboundAt  DateTime?
+  /// Work-from-home "time to punch" nudge, sent once per gap.
+  reminderSentAt DateTime?
+  updatedAt      DateTime             @updatedAt
+}
+
+/// An attendance attempt that could not be completed, after the retry.
+model AttendanceFailure {
+  id         String               @id @default(cuid())
+  employeeId String?
+  phone      String
+  action     AttendancePunchType?
+  /// UNKNOWN_NUMBER | NO_LOCATION | FORWARDED | STALE | SEND_FAILED | ERROR
+  reason     String
+  detail     Json?
+  createdAt  DateTime             @default(now())
+
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([employeeId])
 }

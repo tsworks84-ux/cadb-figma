@@ -38,6 +38,7 @@ import { studentAnnouncementRoutes } from "./routes/v1/studentAnnouncements.js";
 import { studentPortalRoutes } from "./routes/v1/studentPortal.js";
 import { academicsRoutes } from "./routes/v1/academics.js";
 import { academicSettingsRoutes } from "./routes/v1/academicSettings.js";
+import { curriculumRoutes } from "./routes/v1/curriculum.js";
 import { studentRoutes } from "./routes/v1/students.js";
 import { scheduleRoutes } from "./routes/v1/schedule.js";
 import { assignmentRoutes } from "./routes/v1/assignments.js";
@@ -48,7 +49,15 @@ import { revenueRoutes } from "./routes/v1/revenue.js";
 import { notificationSettingRoutes } from "./routes/v1/notificationSettings.js";
 import { notificationRoutes } from "./routes/v1/notifications.js";
 import { resourceRoutes, cleanupAbandonedUploads } from "./routes/v1/resources.js";
+import { examRoutes } from "./routes/v1/exams.js";
+import { vendorRoutes } from "./routes/v1/vendors.js";
+import { vendorPaymentRoutes } from "./routes/v1/vendorPayments.js";
+import { attendanceRoutes } from "./routes/v1/attendance.js";
+import { whatsappWebhookRoutes } from "./routes/v1/whatsappWebhook.js";
+import { runRemotePunchReminders } from "./utils/attendance/conversation.js";
+import { backfillPunchAddresses } from "./utils/attendance/geocode.js";
 import { confirmExpiredProbations } from "./utils/probation.js";
+import { runExamStageSweep } from "./utils/examSweep.js";
 import { drainNotifications } from "./utils/notify/dispatcher.js";
 import { createReadStream, existsSync } from "fs";
 import { join, dirname, extname } from "path";
@@ -141,6 +150,7 @@ await server.register(studentAnnouncementRoutes,  { prefix: "/api/v1/student/ann
 await server.register(studentPortalRoutes,        { prefix: "/api/v1/student/portal" });
 await server.register(academicsRoutes,         { prefix: "/api/v1/academics" });
 await server.register(academicSettingsRoutes,  { prefix: "/api/v1/academics" });
+await server.register(curriculumRoutes,        { prefix: "/api/v1/academics" });
 await server.register(studentRoutes,           { prefix: "/api/v1/academics/students" });
 await server.register(scheduleRoutes,           { prefix: "/api/v1/academics/schedules" });
 await server.register(assignmentRoutes,         { prefix: "/api/v1/academics/assignments" });
@@ -151,6 +161,11 @@ await server.register(revenueRoutes,            { prefix: "/api/v1/revenue" });
 await server.register(notificationSettingRoutes, { prefix: "/api/v1/notification-settings" });
 await server.register(notificationRoutes,        { prefix: "/api/v1/notifications" });
 await server.register(resourceRoutes,            { prefix: "/api/v1/resources" });
+await server.register(examRoutes,                { prefix: "/api/v1/exams" });
+await server.register(vendorRoutes,              { prefix: "/api/v1/vendors" });
+await server.register(vendorPaymentRoutes,       { prefix: "/api/v1/vendor-payments" });
+await server.register(attendanceRoutes,          { prefix: "/api/v1/attendance" });
+await server.register(whatsappWebhookRoutes,     { prefix: "/api/v1/whatsapp" });
 const MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -233,6 +248,42 @@ try {
     }
   };
   setInterval(runUploadCleanup, 60 * 60 * 1000).unref();
+
+  // Exam stages: due-soon reminders and overdue alerts. Hourly is plenty —
+  // deadlines are whole days, and each notice is sent once per deadline.
+  const runExamSweep = async () => {
+    try {
+      const { reminders, overdue } = await runExamStageSweep();
+      if (reminders || overdue) console.log(`Exam sweep: ${reminders} reminder(s), ${overdue} overdue alert(s)`);
+    } catch (err) {
+      server.log.error({ err }, "Exam stage sweep failed");
+    }
+  };
+  await runExamSweep();
+  setInterval(runExamSweep, 60 * 60 * 1000).unref();
+
+  // Work-from-home attendance: nudge anyone whose 2-hourly punch is about due.
+  const runPunchReminders = async () => {
+    try {
+      const n = await runRemotePunchReminders();
+      if (n > 0) console.log(`Attendance: sent ${n} work-from-home punch reminder(s)`);
+    } catch (err) {
+      server.log.error({ err }, "Attendance punch reminders failed");
+    }
+  };
+  setInterval(runPunchReminders, 5 * 60 * 1000).unref();
+
+  // Attendance: addresses for punches whose lookup failed or predate the Maps key.
+  const runAddressBackfill = async () => {
+    try {
+      const n = await backfillPunchAddresses();
+      if (n > 0) console.log(`Attendance: looked up addresses for ${n} punch(es)`);
+    } catch (err) {
+      server.log.error({ err }, "Attendance address backfill failed");
+    }
+  };
+  setTimeout(runAddressBackfill, 30 * 1000).unref();
+  setInterval(runAddressBackfill, 60 * 60 * 1000).unref();
 } catch (err) {
   server.log.error(err);
   process.exit(1);

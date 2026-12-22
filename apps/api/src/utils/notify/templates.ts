@@ -46,6 +46,35 @@ export type NotifyPayload = {
   claimedAmount?: string;
   approvedAmount?: string;
 
+  // Exam events
+  examName?: string;
+  examDate?: string;
+  examTime?: string;
+  stageName?: string;
+  subjectLabel?: string;
+  plannedDate?: string;
+  daysOverdue?: string;
+  ownerName?: string;
+  taskCount?: string;
+  decision?: string;        // "approved" | "sent back" | "reopened"
+  taskSummary?: string;     // newline-separated "Stage — due date" lines
+  syllabus?: string;        // newline-separated "Subject: topics" lines
+  studentName?: string;
+  scoreLine?: string;       // "212 / 300"
+  scoreDetail?: string;     // newline-separated "Subject: marks / max" lines
+  /** Footer sign-off; student emails don't use the HR one. */
+  signOff?: string;
+
+  // Vendor events
+  vendorName?: string;
+  vendorCode?: string;
+  vendorCategory?: string;
+  paymentNumber?: string;
+  amount?: string;
+  invoiceNumber?: string;
+  paidSummary?: string;     // "₹40,000 paid + ₹1,000 TDS"
+  requesterName?: string;
+
   // Shared
   reason?: string;
   cancelReason?: string;
@@ -71,14 +100,19 @@ function optionalRow(label: string, value: string | undefined): string {
   return value ? row(label, value) : "";
 }
 
-function shell(heading: string, lead: string, rows: string, cta: string, link: string): string {
+/** Multi-line user text as escaped HTML lines. */
+function lines(value: string | undefined): string {
+  return esc(value).replace(/\n/g, "<br>");
+}
+
+function shell(heading: string, lead: string, rows: string, cta: string, link: string, signOff = "Centum Academy HR System"): string {
   return `
     <div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="color:${BRAND};margin:0 0 16px;font-size:18px">${heading}</h2>
       <p style="color:#374151;font-size:14px;margin:0 0 12px">${lead}</p>
       <table style="border-collapse:collapse;margin:16px 0">${rows}</table>
       <a href="${link}" style="display:inline-block;background:${BRAND};color:#fff;padding:10px 22px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px">${cta}</a>
-      <p style="color:#9ca3af;font-size:12px;margin-top:28px">— Centum Academy HR System</p>
+      <p style="color:#9ca3af;font-size:12px;margin-top:28px">— ${esc(signOff)}</p>
     </div>`;
 }
 
@@ -257,8 +291,181 @@ export function renderEmail(event: NotifyEvent, p: NotifyPayload): { subject: st
         ),
       };
 
+    case "EXAM_TASKS_ASSIGNED":
+      return {
+        subject: `Exam tasks assigned: ${p.examName} (${p.examDate})`,
+        html: shell(
+          "You have exam tasks",
+          `Dear ${esc(p.recipientName)}, you own ${esc(p.taskCount)} task(s) for <b>${esc(p.examName)}</b>, held on ${esc(p.examDate)}.`,
+          `<tr><td style="padding:6px 0;font-size:13px;color:#111827">${lines(p.taskSummary)}</td></tr>`,
+          "Open my exam tasks →",
+          p.link,
+          "Examinations Team",
+        ),
+      };
+
+    case "EXAM_STAGE_DUE_SOON":
+      return {
+        subject: `Due ${p.plannedDate}: ${p.stageName} — ${p.examName}`,
+        html: shell(
+          "Exam task due soon",
+          `Dear ${esc(p.recipientName)}, this task is due in the next two days.`,
+          row("Exam", p.examName) + row("Exam date", p.examDate) + row("Task", p.stageName) +
+            optionalRow("Subject", p.subjectLabel) + row("Due", p.plannedDate),
+          "Open my exam tasks →",
+          p.link,
+          "Examinations Team",
+        ),
+      };
+
+    case "EXAM_STAGE_OVERDUE":
+      return {
+        subject: `Overdue: ${p.stageName} — ${p.examName}`,
+        html: shell(
+          "Exam task overdue",
+          `Dear ${esc(p.recipientName)}, the task below has passed its due date and is not done.`,
+          row("Exam", p.examName) + row("Exam date", p.examDate) + row("Task", p.stageName) +
+            optionalRow("Subject", p.subjectLabel) + row("Owner", p.ownerName) +
+            row("Was due", p.plannedDate) + row("Days overdue", p.daysOverdue),
+          "Open exam tracker →",
+          p.link,
+          "Examinations Team",
+        ),
+      };
+
+    case "EXAM_APPROVAL_REQUESTED":
+      return {
+        subject: `Approval needed: ${p.stageName}${p.subjectLabel ? ` (${p.subjectLabel})` : ""} — ${p.examName}`,
+        html: shell(
+          "Waiting for your approval",
+          `Dear ${esc(p.recipientName)}, ${esc(p.ownerName)} has submitted the work below for your approval. Approving it closes the stage; you can also send it back with a comment.`,
+          row("Exam", p.examName) + row("Exam date", p.examDate) + row("Stage", p.stageName) +
+            optionalRow("Subject", p.subjectLabel) + row("Submitted by", p.ownerName) + row("Due", p.plannedDate),
+          "Review it →",
+          p.link,
+          "Examinations Team",
+        ),
+      };
+
+    case "EXAM_APPROVAL_DECIDED":
+      return {
+        subject: `${p.decision === "approved" ? "Approved" : p.decision === "sent back" ? "Sent back" : "Reopened"}: ${p.stageName}${p.subjectLabel ? ` (${p.subjectLabel})` : ""} — ${p.examName}`,
+        html: shell(
+          p.decision === "approved" ? "Your submission was approved" : p.decision === "sent back" ? "Your submission needs changes" : "Your stage was reopened",
+          p.decision === "approved"
+            ? `Dear ${esc(p.recipientName)}, ${esc(p.approverName)} approved your work below. The stage is done.`
+            : p.decision === "sent back"
+              ? `Dear ${esc(p.recipientName)}, ${esc(p.approverName)} sent your work back. Make the changes and submit it again.`
+              : `Dear ${esc(p.recipientName)}, the stage below was reopened and needs to be submitted again.`,
+          row("Exam", p.examName) + row("Stage", p.stageName) + optionalRow("Subject", p.subjectLabel) +
+            optionalRow("Comment", p.decisionNote) + row("Due", p.plannedDate),
+          "Open my exam tasks →",
+          p.link,
+          "Examinations Team",
+        ),
+      };
+
+    case "EXAM_SCHEDULED":
+      return {
+        subject: `Exam notice: ${p.examName} on ${p.examDate}`,
+        html: shell(
+          `${esc(p.examName)} — exam notice`,
+          `Dear Parent / ${esc(p.studentName)}, the exam below has been scheduled.`,
+          row("Exam", p.examName) + row("Date", p.examDate) + row("Time", p.examTime) +
+            `<tr><td style="padding:6px 16px 6px 0;color:#6b7280;font-size:13px;vertical-align:top">Syllabus</td><td style="padding:6px 0;font-size:13px;color:#111827">${lines(p.syllabus)}</td></tr>`,
+          "Open student portal →",
+          p.link,
+          p.signOff ?? "Examinations Team",
+        ),
+      };
+
+    case "EXAM_RESULTS_RELEASED":
+      return {
+        subject: `Result: ${p.examName} — ${p.studentName}`,
+        html: shell(
+          `${esc(p.examName)} — result`,
+          `Dear Parent / ${esc(p.studentName)}, the result for this exam has been published.`,
+          row("Student", p.studentName) + row("Exam", p.examName) + row("Exam date", p.examDate) +
+            row("Score", p.scoreLine) +
+            (p.scoreDetail ? `<tr><td style="padding:6px 16px 6px 0;color:#6b7280;font-size:13px;vertical-align:top">By subject</td><td style="padding:6px 0;font-size:13px;color:#111827">${lines(p.scoreDetail)}</td></tr>` : ""),
+          "See full analysis →",
+          p.link,
+          p.signOff ?? "Examinations Team",
+        ),
+      };
+
     case "ANNOUNCEMENT_POSTED":
       return null;
+
+    case "VENDOR_REGISTERED":
+      return {
+        subject: `Vendor awaiting approval: ${p.vendorName} (${p.vendorCode})`,
+        html: shell(
+          "A vendor is awaiting approval",
+          `Dear ${esc(p.recipientName)}, ${esc(p.requesterName)} registered the vendor below. Payments can be raised against it once it is approved.`,
+          row("Vendor", p.vendorName) + row("Code", p.vendorCode) + optionalRow("Category", p.vendorCategory) +
+            optionalRow("Note", p.decisionNote),
+          "Review vendor →",
+          p.link,
+          "Centum Academy Accounts",
+        ),
+      };
+
+    case "VENDOR_PAYMENT_REQUESTED":
+      return {
+        subject: `Approve vendor payment ${p.paymentNumber}: ${p.amount} to ${p.vendorName}`,
+        html: shell(
+          "A vendor payment needs your approval",
+          `Dear ${esc(p.recipientName)}, ${esc(p.requesterName)} raised the payment request below.`,
+          row("Request", p.paymentNumber) + row("Vendor", `${p.vendorName} (${p.vendorCode})`) + row("Amount", p.amount) +
+            optionalRow("Invoice", p.invoiceNumber) + optionalRow("Purpose", p.reason),
+          "Review request →",
+          p.link,
+          "Centum Academy Accounts",
+        ),
+      };
+
+    case "VENDOR_PAYMENT_APPROVED":
+      return {
+        subject: `Cleared for payment: ${p.paymentNumber} — ${p.amount} to ${p.vendorName}`,
+        html: shell(
+          "Vendor payment approved",
+          `Dear ${esc(p.recipientName)}, ${esc(p.approverName)} approved the request below. It is now cleared for payment by Accounts.`,
+          row("Request", p.paymentNumber) + row("Vendor", `${p.vendorName} (${p.vendorCode})`) + row("Amount", p.amount) +
+            optionalRow("Invoice", p.invoiceNumber) + optionalRow("Comment", p.decisionNote),
+          "Open request →",
+          p.link,
+          "Centum Academy Accounts",
+        ),
+      };
+
+    case "VENDOR_PAYMENT_REJECTED":
+      return {
+        subject: `Rejected: vendor payment ${p.paymentNumber}`,
+        html: shell(
+          "Vendor payment rejected",
+          `Dear ${esc(p.recipientName)}, ${esc(p.approverName)} rejected your payment request.`,
+          row("Request", p.paymentNumber) + row("Vendor", `${p.vendorName} (${p.vendorCode})`) + row("Amount", p.amount) +
+            row("Reason", p.decisionNote),
+          "Open request →",
+          p.link,
+          "Centum Academy Accounts",
+        ),
+      };
+
+    case "VENDOR_PAYMENT_PAID":
+      return {
+        subject: `Paid: ${p.paymentNumber} — ${p.vendorName}`,
+        html: shell(
+          "Vendor paid in full",
+          `Dear ${esc(p.recipientName)}, Accounts has settled your payment request.`,
+          row("Request", p.paymentNumber) + row("Vendor", `${p.vendorName} (${p.vendorCode})`) + row("Amount", p.amount) +
+            row("Settled", p.paidSummary),
+          "Open request →",
+          p.link,
+          "Centum Academy Accounts",
+        ),
+      };
   }
 }
 
@@ -358,7 +565,19 @@ export function whatsappTemplate(event: NotifyEvent, p: NotifyPayload): { name: 
       return build(p.recipientName, p.claimNumber, p.claimedAmount, p.approverName, p.decisionNote);
     case "CLAIM_PAID":
       return build(p.recipientName, p.claimNumber, p.approvedAmount ?? p.claimedAmount);
+    case "EXAM_TASKS_ASSIGNED":
+    case "EXAM_STAGE_DUE_SOON":
+    case "EXAM_STAGE_OVERDUE":
+    case "EXAM_APPROVAL_REQUESTED":
+    case "EXAM_APPROVAL_DECIDED":
+    case "EXAM_SCHEDULED":
+    case "EXAM_RESULTS_RELEASED":
     case "ANNOUNCEMENT_POSTED":
+    case "VENDOR_REGISTERED":
+    case "VENDOR_PAYMENT_REQUESTED":
+    case "VENDOR_PAYMENT_APPROVED":
+    case "VENDOR_PAYMENT_REJECTED":
+    case "VENDOR_PAYMENT_PAID":
       return null;
   }
 }
@@ -403,7 +622,35 @@ export function renderInApp(event: NotifyEvent, p: NotifyPayload): { title: stri
     case "CLAIM_PAID":
       return { title: "Your claim has been paid", body: `${p.claimNumber} · ${p.approvedAmount ?? p.claimedAmount}` };
 
+    case "EXAM_TASKS_ASSIGNED":
+      return { title: `${p.taskCount} exam task(s) assigned to you`, body: `${p.examName} · ${p.examDate}` };
+    case "EXAM_STAGE_DUE_SOON":
+      return { title: `Due ${p.plannedDate}: ${p.stageName}`, body: `${p.examName}${p.subjectLabel ? ` · ${p.subjectLabel}` : ""}` };
+    case "EXAM_STAGE_OVERDUE":
+      return { title: `Overdue: ${p.stageName}`, body: `${p.examName}${p.subjectLabel ? ` · ${p.subjectLabel}` : ""} · ${p.ownerName} · ${p.daysOverdue} day(s) late` };
+    case "EXAM_APPROVAL_REQUESTED":
+      return { title: `Approve: ${p.stageName}${p.subjectLabel ? ` · ${p.subjectLabel}` : ""}`, body: `${p.examName} · from ${p.ownerName}` };
+    case "EXAM_APPROVAL_DECIDED":
+      return {
+        title: `${p.decision === "approved" ? "Approved" : p.decision === "sent back" ? "Sent back" : "Reopened"}: ${p.stageName}${p.subjectLabel ? ` · ${p.subjectLabel}` : ""}`,
+        body: `${p.examName}${p.decisionNote ? ` · ${p.decisionNote}` : ""}`,
+      };
+    case "EXAM_SCHEDULED":
+    case "EXAM_RESULTS_RELEASED":
+      return { title: p.examName ?? "Exam", body: "" };
+
     case "ANNOUNCEMENT_POSTED":
       return { title: p.announcementTitle ?? "New announcement", body: p.announcementBody ?? "" };
+
+    case "VENDOR_REGISTERED":
+      return { title: `Approve vendor: ${p.vendorName}`, body: `${p.vendorCode}${p.vendorCategory ? ` · ${p.vendorCategory}` : ""} · by ${p.requesterName}` };
+    case "VENDOR_PAYMENT_REQUESTED":
+      return { title: `Approve payment: ${p.amount} to ${p.vendorName}`, body: `${p.paymentNumber} · by ${p.requesterName}` };
+    case "VENDOR_PAYMENT_APPROVED":
+      return { title: `Cleared for payment: ${p.amount} to ${p.vendorName}`, body: `${p.paymentNumber} · approved by ${p.approverName}` };
+    case "VENDOR_PAYMENT_REJECTED":
+      return { title: `Vendor payment rejected: ${p.paymentNumber}`, body: `${p.vendorName} · ${p.amount}${p.decisionNote ? ` · ${p.decisionNote}` : ""}` };
+    case "VENDOR_PAYMENT_PAID":
+      return { title: `Vendor paid: ${p.vendorName}`, body: `${p.paymentNumber} · ${p.paidSummary}` };
   }
 }

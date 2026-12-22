@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { pickableStaff } from "@/lib/staff";
 import { formatDate, formatCurrency, getInitials, resolvePhotoUrl } from "@/lib/utils";
 import {
   ArrowLeft, User, GraduationCap, Award, Wallet, CalendarOff,
@@ -12,8 +13,9 @@ import {
   CreditCard, Building2, Camera, Pencil, Check, Briefcase,
   ChevronLeft, ChevronRight, ChevronDown, TrendingUp, MinusCircle,
   Star, Calendar, BadgeCheck, UsersRound, Search, ListTodo, CheckCircle2,
-  Download,
+  Download, Clock,
 } from "lucide-react";
+import { AttendanceMonth, useAttendanceAuthority } from "@/components/attendance/Attendance";
 import { useAuthStore } from "@/store/auth";
 import { usePermissions } from "@/hooks/usePermissions";
 import { firstAcademicsHref } from "@/lib/academicsAccess";
@@ -21,6 +23,8 @@ import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 // ─── Tab config ─────────────────────────────────────────────────────────────
 
@@ -43,6 +47,7 @@ const PROFILE_TABS = [
   { id: "position",  label: "Position",   icon: Briefcase   },
   { id: "salary",    label: "Salary",     icon: Wallet,     module: "EMP_SALARY"  },
   { id: "leaves",    label: "Leaves",     icon: CalendarOff, module: "EMP_LEAVES" },
+  { id: "attendance", label: "Attendance", icon: Clock,      module: "EMP_ATTENDANCE" },
   { id: "claims",    label: "Claims",     icon: Receipt,    module: "EMP_LEAVES"  },
   { id: "training",  label: "Training",   icon: BookOpen,   module: "TRAINING"    },
   { id: "policies",  label: "Policies",   icon: Shield,     module: "POLICIES"    },
@@ -3511,7 +3516,8 @@ function SearchableEmployee({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  const filtered = employees
+  // Only people still on staff can be picked; the saved manager keeps showing even if they've left.
+  const filtered = pickableStaff(employees, { keep: [value] })
     .filter((e) => e.id !== excludeId)
     .filter((e) => {
       if (!search) return true;
@@ -3594,6 +3600,7 @@ function EditEmploymentInlineForm({
     departmentId:     emp.departmentId ?? "",
     reportingToId:    emp.reportingTo?.id ?? "",
     workLocation:     emp.workLocation ?? "",
+    weeklyOffDay:     String(emp.weeklyOffDay ?? 0),
   });
 
   const mutation = useMutation({
@@ -3607,12 +3614,14 @@ function EditEmploymentInlineForm({
         departmentId:     form.departmentId || undefined,
         reportingToId:    form.reportingToId || null,
         workLocation:     form.workLocation || null,
+        weeklyOffDay:     Number(form.weeklyOffDay),
       };
       return api.patch(`/api/v1/employees/${employeeId}`, payload);
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["employee", employeeId] });
       await qc.invalidateQueries({ queryKey: ["employees"] });
+      await qc.invalidateQueries({ queryKey: ["my-leave-balances"] });
       toast.success("Employment details updated");
       onClose();
     },
@@ -3665,6 +3674,9 @@ function EditEmploymentInlineForm({
           <option value="">— None —</option>
           {workLocations.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}
         </EmpFSelect>
+        <EmpFSelect label="Weekly Off" value={form.weeklyOffDay} onChange={(e) => setForm({ ...form, weeklyOffDay: e.target.value })}>
+          {WEEKDAY_NAMES.map((d, i) => <option key={d} value={String(i)}>{d}</option>)}
+        </EmpFSelect>
       </div>
       <div className="flex gap-3 pt-2 border-t border-gray-100">
         <button type="button" onClick={onClose} className="px-4 py-2 text-sm border border-gray-200 rounded-md hover:bg-gray-50">Cancel</button>
@@ -3698,6 +3710,7 @@ export default function EmployeeDetailPage() {
   const isSelfView = currentUser?.id === id;
   const canEditPhoto = isAdmin || isSelfView;
   const permissions = usePermissions();
+  const { data: attendanceAuthority } = useAttendanceAuthority();
   // Opening a teacher's academics lands on Overview only if this viewer holds
   // ACA_OVERVIEW; otherwise on the first academics page they may open.
   const teacherAcademicsHref = firstAcademicsHref(currentUser?.role, permissions) ?? "/dashboard/academics";
@@ -3707,6 +3720,9 @@ export default function EmployeeDetailPage() {
   const visibleTabs = PROFILE_TABS.filter((tab) => {
     // Academics tab: only admins viewing another person's profile (self-view teachers use sidebar link)
     if (tab.id === "academics") return isAdmin && !isSelfView;
+    // Attendance: own profile always; otherwise the matrix grant or the reporting
+    // line (supervisor / HoD). The API enforces the same rule.
+    if (tab.id === "attendance") return isSelfView || (permissions.EMP_ATTENDANCE?.canView ?? false) || isAdmin;
     if (isSelfView && !isAdmin) return SELF_VIEW_TABS.has(tab.id);
     if (!(tab as any).module) return true;
     return permissions[(tab as any).module]?.canView ?? false;
@@ -3960,8 +3976,8 @@ export default function EmployeeDetailPage() {
   // lookup: the paginated directory caps at 100 rows and hides employees outside
   // the viewer's department access, which silently truncated the list.
   const { data: allEmployeesList = [] } = useQuery({
-    queryKey: ["employees-lookup"],
-    queryFn: () => api.get("/api/v1/employees/lookup").then((r) => r.data.data),
+    queryKey: ["employees-lookup", "all"],
+    queryFn: () => api.get("/api/v1/employees/lookup", { params: { status: "all" } }).then((r) => r.data.data),
     enabled: (activeTab === "personal" || activeTab === "position") && isAdmin && editingEmployment,
     staleTime: 5 * 60 * 1000,
   });
@@ -4419,6 +4435,7 @@ export default function EmployeeDetailPage() {
                 <Field label="Department" value={emp.department?.name} />
                 <Field label="Reporting To" value={emp.reportingTo ? `${emp.reportingTo.firstName} ${emp.reportingTo.lastName}` : null} />
                 <Field label="Work Location" value={(emp as any).workLocation} />
+                <Field label="Weekly Off" value={WEEKDAY_NAMES[(emp as any).weeklyOffDay ?? 0]} />
               </div>
               )}
             </div>
@@ -4816,6 +4833,7 @@ export default function EmployeeDetailPage() {
                 <Field label="Department" value={emp.department?.name} />
                 <Field label="Reporting To" value={emp.reportingTo ? `${emp.reportingTo.firstName} ${emp.reportingTo.lastName}` : null} />
                 <Field label="Work Location" value={(emp as any).workLocation} />
+                <Field label="Weekly Off" value={WEEKDAY_NAMES[(emp as any).weeklyOffDay ?? 0]} />
               </div>
               )}
             </div>
@@ -5086,6 +5104,15 @@ export default function EmployeeDetailPage() {
             <EmpLeaveHistory leaves={myLeaves ?? []} />
             <EmpLopHistory leaves={myLeaves ?? []} salaryConfig={salaryConfig} />
           </div>
+        )}
+
+        {/* ── Attendance ── */}
+        {activeTab === "attendance" && (
+          <AttendanceMonth
+            employeeId={id}
+            canManage={!isSelfView && (attendanceAuthority?.canManage ?? false)}
+            canDelete={attendanceAuthority?.canDelete ?? false}
+          />
         )}
 
         {/* ── Claims ── */}

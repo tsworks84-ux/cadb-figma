@@ -22,6 +22,19 @@ const MODULES = [
   // Resources library. Create = add your own; Edit / Delete / Approve (shown as
   // "Hide") act on OTHER people's shared resources — owners always manage their own.
   "RESOURCES",
+  // Examinations. View = Exam Board and every exam, read-only; Edit = set up exams and
+  // reassign stages. Running stages and editing exam settings are not granted here.
+  "EXAMS",
+  // Vendor management. VENDORS: Create = register, Edit = update details / documents,
+  // Approve = approve onboarding and (de)activate, Delete = remove a vendor with no payments.
+  // VENDOR_PAYMENTS: Create = raise a request, Approve = the designated approving
+  // authority, Edit = Accounts recording payments, View = see every request,
+  // Delete = void a wrongly recorded transaction.
+  "VENDORS", "VENDOR_PAYMENTS",
+  // Staff attendance (WhatsApp IN/OUT). View = everyone's attendance + failure log;
+  // Edit = centre geofences/hours, per-employee mode/hours, manual punches; Delete = remove a punch.
+  // Supervisors / department heads see their own reports without any grant.
+  "EMP_ATTENDANCE",
 ] as const;
 
 const DEFAULT_PERMISSIONS: Record<string, Record<string, Partial<Record<"canView"|"canCreate"|"canEdit"|"canDelete"|"canApprove"|"canAppraise", boolean>>>> = {
@@ -164,6 +177,31 @@ const RESOURCE_DEFAULTS: Record<string, Record<"canView"|"canCreate"|"canEdit"|"
 };
 for (const role of ROLES) {
   DEFAULT_PERMISSIONS[role].RESOURCES = { ...RESOURCE_DEFAULTS[role] };
+}
+
+// Examinations: only Super Admin by default, so nobody's access changes on deploy.
+// The exam team (Exam Settings) and per-exam faculty assignments still work as before;
+// this row adds role-wide viewing / managing on top.
+for (const role of ROLES) {
+  const sa = role === "SUPER_ADMIN";
+  DEFAULT_PERMISSIONS[role].EXAMS = { canView: sa, canCreate: false, canEdit: sa, canDelete: false, canApprove: false, canAppraise: false };
+}
+
+// Vendors and vendor payments: Super Admin only by default (implicit), so nobody's
+// access changes on deploy. The approving authority and the Accounts team are then
+// opened up from the permission matrix — typically via custom roles.
+for (const role of ROLES) {
+  for (const m of ["VENDORS", "VENDOR_PAYMENTS"]) {
+    const sa = role === "SUPER_ADMIN";
+    DEFAULT_PERMISSIONS[role][m] = { canView: sa, canCreate: sa, canEdit: sa, canDelete: sa, canApprove: sa, canAppraise: false };
+  }
+}
+
+// Attendance: Super Admin and HR manage it; everyone else sees their own (and their
+// reports', via the reporting line) without needing a row.
+for (const role of ROLES) {
+  const on = role === "SUPER_ADMIN" || role === "HR_ADMIN";
+  DEFAULT_PERMISSIONS[role].EMP_ATTENDANCE = { canView: on, canCreate: false, canEdit: on, canDelete: role === "SUPER_ADMIN", canApprove: false, canAppraise: false };
 }
 
 /**

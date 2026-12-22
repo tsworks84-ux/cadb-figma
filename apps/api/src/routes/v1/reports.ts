@@ -630,7 +630,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
           fromDate: { lte: new Date(Date.UTC(year, month, 0)) },
           toDate:   { gte: new Date(Date.UTC(year, month - 1, 1)) },
         },
-        select: { employeeId: true, fromDate: true, toDate: true, lopDays: true },
+        select: { employeeId: true, fromDate: true, toDate: true, lopDays: true, weeklyOffDay: true },
       }),
 
       // Approved / paid claims in this month
@@ -671,7 +671,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
     // 31 Jan, leaving the first two days of the leave paid.
     const lopByEmp: Record<string, number> = {};
     for (const lv of lopLeaves) {
-      const days = lopDaysInMonth(lv.fromDate, lv.toDate, lv.lopDays, year, month);
+      const days = lopDaysInMonth(lv.fromDate, lv.toDate, lv.lopDays, year, month, lv.weeklyOffDay);
       if (days > 0) lopByEmp[lv.employeeId] = (lopByEmp[lv.employeeId] ?? 0) + days;
     }
 
@@ -1408,6 +1408,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
       claimedAmount:  c.claimedAmount,
       approvedAmount: c.approvedAmount ?? null,
       status:         c.status,
+      expenseDate:    c.expenseDate ? c.expenseDate.toISOString().slice(0, 10) : null,
       submittedAt:    c.createdAt.toISOString().slice(0, 10),
       resolvedAt:     (c.approvedAt ?? c.rejectedAt)?.toISOString().slice(0, 10) ?? null,
       paidAt:         (c as any).paidAt?.toISOString().slice(0, 10) ?? null,
@@ -1471,7 +1472,8 @@ export async function reportRoutes(fastify: FastifyInstance) {
       const COLS = [
         { key: "sno",            header: "S.No",           width: 6  },
         { key: "claimNumber",    header: "Claim No.",       width: 16 },
-        { key: "submittedAt",    header: "Date",            width: 13 },
+        { key: "expenseDate",    header: "Date of Claim",      width: 14 },
+        { key: "submittedAt",    header: "Date of Submission", width: 18 },
         { key: "employeeCode",   header: "Emp Code",        width: 13 },
         { key: "name",           header: "Employee Name",   width: 24 },
         { key: "department",     header: "Department",      width: 20 },

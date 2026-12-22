@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { pickableStaff } from "@/lib/staff";
 import { toast } from "sonner";
 import {
   Plus, X, Calendar, User, ChevronDown, ChevronRight,
@@ -14,6 +15,7 @@ import {
 import { useAuthStore } from "@/store/auth";
 import { usePermissions } from "@/hooks/usePermissions";
 import { hasAcademicsAction } from "@/lib/academicsAccess";
+import { CurriculumPicker } from "../assessments/CurriculumPicker";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format, parseISO, startOfWeek, endOfWeek } from "date-fns";
 import {
@@ -758,6 +760,7 @@ function ScheduleModal({
   const filteredBatches = form.academicYear
     ? batches.filter((b) => b.academicYear === form.academicYear)
     : batches;
+  const selectedGradeIds = [...new Set(batches.filter((b) => form.batchIds.includes(b.id)).map((b) => b.grade?.id ?? b.gradeId).filter(Boolean))] as string[];
 
   const endTimeError = Boolean(
     form.date && form.startTime && form.endTime &&
@@ -937,7 +940,7 @@ function ScheduleModal({
                 <DField label="Faculty">
                   <DSelect value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })}>
                     <option value="">Select faculty</option>
-                    {employees.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+                    {pickableStaff(employees, { subjectId: form.subjectId, keep: [form.employeeId] }).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
                   </DSelect>
                 </DField>
               </div>
@@ -1149,6 +1152,11 @@ function ScheduleModal({
               <DField label="Topics">
                 <DInput placeholder="e.g. Quadratic Equations, Chapter 5" value={form.topics} onChange={(e) => setForm({ ...form, topics: e.target.value })} />
               </DField>
+              <div style={{ marginTop: 6 }}>
+                <CurriculumPicker collapsible subjectId={form.subjectId} gradeIds={selectedGradeIds}
+                  topics={form.topics.split(",").map((t) => t.trim()).filter(Boolean)}
+                  onChange={(t) => setForm({ ...form, topics: t.join(", ") })} />
+              </div>
               <div style={{ marginTop: 14 }}>
                 <DField label="Notes">
                   <DTextarea placeholder="Additional notes…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
@@ -1597,7 +1605,7 @@ function AssignmentTab({
           <DField label="Faculty">
             <DSelect value={assForm.employeeId} onChange={(e) => setAssForm({ ...assForm, employeeId: e.target.value })}>
               <option value="">— Faculty —</option>
-              {employees.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+              {pickableStaff(employees, { subjectId: assForm.subjectId, keep: [assForm.employeeId] }).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
             </DSelect>
           </DField>
         </div>
@@ -1872,7 +1880,7 @@ function SchedulePage() {
   const { data: locationsData } = useQuery({ queryKey: ["locations"],        queryFn: () => api.get("/api/v1/academics/locations").then((r) => r.data) });
   const { data: subjectsData }  = useQuery({ queryKey: ["subjects"],         queryFn: () => api.get("/api/v1/academics/subjects").then((r) => r.data.data) });
   const { data: batchesData }   = useQuery({ queryKey: ["batches-all"],      queryFn: () => api.get("/api/v1/academics/batches").then((r) => r.data) });
-  const { data: empData }       = useQuery({ queryKey: ["employees-lookup"], queryFn: () => api.get("/api/v1/employees/lookup").then((r) => r.data) });
+  const { data: empData }       = useQuery({ queryKey: ["employees-lookup", "all"], queryFn: () => api.get("/api/v1/employees/lookup", { params: { status: "all" } }).then((r) => r.data) });
 
   const years     = (yearsData            ?? []) as any[];
   const grades    = (gradesData?.data     ?? []) as any[];
@@ -2111,7 +2119,7 @@ function SchedulePage() {
         <label style={filterLabelStyle}>Faculty</label>
         <DSelect value={filterFaculty} onChange={(e) => setFilterFaculty(e.target.value)}>
           <option value="">All faculty</option>
-          {employees.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+          {pickableStaff(employees, { keep: [filterFaculty] }).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
         </DSelect>
       </div>
 

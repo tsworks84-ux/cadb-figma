@@ -32,5 +32,8 @@ export type {
   AuditLog,
   Session,
   LeaveStatus,
+  AttendanceMode,
+  AttendancePunch,
+  AttendancePunchType,
   ClaimStatus,
 } from "@prisma/client";

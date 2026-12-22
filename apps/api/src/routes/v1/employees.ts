@@ -9,6 +9,7 @@ import { randomUUID } from "crypto";
 import { uploadFile } from "../../utils/s3.js";
 import { computeAccrued, computeCarryForward, lopDaysInMonth, roundDays, IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
 import { hasAnyPermission, ACADEMICS_MODULES } from "../../utils/permissions.js";
+import { WORKING_STATUSES, ARCHIVED_STATUSES } from "../../utils/staffStatus.js";
 import { createWriteStream, mkdirSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -45,6 +46,7 @@ const createEmployeeSchema = z.object({
   joiningDate: z.string(),
   role: z.string().default("EMPLOYEE"),
   workLocation: z.string().optional(),
+  weeklyOffDay: z.number().int().min(0).max(6).optional(), // 0 = Sunday … 6 = Saturday
   isDraft: z.boolean().optional(),
   initialPassword: z.string().min(8).optional(),
   // Optional — employee fills these in after first login
@@ -179,16 +181,16 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
     const [total, onLeaveToday, onboardedThisMonth, quitThisMonth] = await Promise.all([
-      // Total active employees (not terminated, not deleted)
+      // Headcount: everyone on the main (non-archived) Employees list
       prisma.employee.count({
-        where: { deletedAt: null, status: { not: "TERMINATED" } },
+        where: { deletedAt: null, status: { notIn: [...ARCHIVED_STATUSES] } },
       }),
 
       // Distinct employees on approved leave today
       prisma.employee.count({
         where: {
           deletedAt: null,
-          status: { not: "TERMINATED" },
+          status: { notIn: [...ARCHIVED_STATUSES] },
           leaveApplications: {
             some: {
               status: { in: IN_FORCE_LEAVE_STATUSES },
@@ -249,7 +251,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
       const employees = await prisma.employee.findMany({
         where: {
           deletedAt: null,
-          status: { not: "TERMINATED" },
+          status: { notIn: [...ARCHIVED_STATUSES] },
           leaveApplications: {
             some: {
               status: { in: IN_FORCE_LEAVE_STATUSES },
@@ -310,6 +312,60 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   // unpaginated and unscoped by department, because a picker has to be able to
   // offer every colleague (a manager often sits outside the subject's own
   // department) — the paginated directory below cannot.
+  // ── Weekly offs: bulk view / edit (Super Admin, HR) ─────────────────────────
+  // Every on-staff employee with their weekly off, for the bulk editor on the
+  // Employees page. Leave and LoP maths read the day per employee; see
+  // countLeaveDays in utils/leave.ts.
+  fastify.get("/weekly-offs", { preHandler: requireRole("SUPER_ADMIN", "HR_ADMIN") }, async (_request, reply) => {
+    const data = await prisma.employee.findMany({
+      where: { deletedAt: null, status: { in: [...WORKING_STATUSES] } },
+      select: {
+        id: true, employeeCode: true, firstName: true, lastName: true, weeklyOffDay: true,
+        department: { select: { name: true } },
+        designation: { select: { title: true } },
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+    return reply.send({ success: true, data });
+  });
+
+  const weeklyOffBulkSchema = z.object({
+    changes: z.array(z.object({
+      employeeId: z.string().min(1),
+      weeklyOffDay: z.number().int().min(0).max(6),
+    })).min(1).max(1000),
+  });
+
+  fastify.put("/weekly-offs", { preHandler: requireRole("SUPER_ADMIN", "HR_ADMIN") }, async (request, reply) => {
+    const user = request.user as JwtPayload;
+    const parsed = weeklyOffBulkSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: "Each change needs an employee and a day 0–6", statusCode: 400 });
+    }
+    const ids = [...new Set(parsed.data.changes.map((c) => c.employeeId))];
+    const existing = await prisma.employee.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true, weeklyOffDay: true },
+    });
+    const before = new Map(existing.map((e) => [e.id, e.weeklyOffDay]));
+    const changes = parsed.data.changes.filter((c) => before.has(c.employeeId) && before.get(c.employeeId) !== c.weeklyOffDay);
+
+    await prisma.$transaction([
+      ...changes.map((c) => prisma.employee.update({ where: { id: c.employeeId }, data: { weeklyOffDay: c.weeklyOffDay } })),
+      ...changes.map((c) => prisma.auditLog.create({
+        data: {
+          employeeId: user.sub,
+          action: "UPDATE",
+          entity: "Employee",
+          entityId: c.employeeId,
+          oldValues: { weeklyOffDay: before.get(c.employeeId) },
+          newValues: { weeklyOffDay: c.weeklyOffDay },
+        },
+      })),
+    ]);
+    return reply.send({ success: true, data: { updated: changes.length } });
+  });
+
   fastify.get("/lookup", async (request, reply) => {
     const user = request.user as JwtPayload;
     const q = request.query as Record<string, string>;
@@ -323,9 +379,13 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     }
 
     const search = (q.search ?? "").trim();
+    // Pickers offer only people still on staff. `status=all` returns everyone, for
+    // screens that must still show a saved person who has since left.
+    const everyone = q.status === "all";
     const employees = await prisma.employee.findMany({
       where: {
         deletedAt: null,
+        ...(everyone ? {} : { status: { in: [...WORKING_STATUSES] } }),
         ...(search
           ? {
               OR: [
@@ -340,11 +400,17 @@ export async function employeeRoutes(fastify: FastifyInstance) {
         id: true, employeeCode: true, firstName: true, lastName: true, status: true,
         designation: { select: { id: true, title: true } },
         department:  { select: { id: true, name: true } },
+        // Subjects they teach in any batch, so a picker can narrow to one subject's faculty.
+        facultySubjects: { select: { subjectId: true } },
       },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
 
-    return reply.send({ success: true, data: employees });
+    const data = employees.map(({ facultySubjects, ...e }) => ({
+      ...e,
+      subjectIds: [...new Set(facultySubjects.map((f) => f.subjectId))],
+    }));
+    return reply.send({ success: true, data });
   });
 
   // List employees with pagination + search
@@ -364,6 +430,8 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     const departmentId = query.departmentId;
     const designationId = query.designationId;
     const status = query.status;
+    // The list shows people on staff; `view=archived` shows those who have left.
+    const archivedView = query.view === "archived";
     const employmentType = query.employmentType;
     const gender = query.gender;
 
@@ -427,6 +495,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     }
 
     if (designationId) andConditions.push({ designationId });
+    andConditions.push({ status: archivedView ? { in: [...ARCHIVED_STATUSES] } : { notIn: [...ARCHIVED_STATUSES] } });
     if (status)        andConditions.push({ status: status as any });
     if (employmentType) andConditions.push({ employmentType: employmentType as any });
     if (gender)        andConditions.push({ gender: gender as any });
@@ -546,6 +615,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
               employmentType: d.employmentType,
               joiningDate: joiningDateObj,
               workLocation: d.workLocation,
+              weeklyOffDay: d.weeklyOffDay ?? 0,
               role: d.role,
               status: d.isDraft ? "DRAFT" : "PROBATION",
             },
@@ -648,6 +718,14 @@ export async function employeeRoutes(fastify: FastifyInstance) {
       if (user.role !== "SUPER_ADMIN") {
         delete updateData.role;
       }
+    }
+
+    if (updateData.weeklyOffDay !== undefined) {
+      const day = Number(updateData.weeklyOffDay);
+      if (!Number.isInteger(day) || day < 0 || day > 6) {
+        return reply.status(400).send({ success: false, error: "Weekly off must be a day of the week (0 = Sunday … 6 = Saturday)", statusCode: 400 });
+      }
+      updateData.weeklyOffDay = day;
     }
 
     if (updateData.panEncrypted !== undefined) {
@@ -1067,12 +1145,12 @@ export async function employeeRoutes(fastify: FastifyInstance) {
         fromDate: { lte: new Date(Date.UTC(year, month, 0)) },
         toDate:   { gte: new Date(Date.UTC(year, month - 1, 1)) },
       },
-      select: { id: true, fromDate: true, toDate: true, totalDays: true, leaveType: true, lopDays: true },
+      select: { id: true, fromDate: true, toDate: true, totalDays: true, leaveType: true, lopDays: true, weeklyOffDay: true },
       orderBy: { fromDate: "asc" },
     });
 
     const lopLeaves = lopCandidates
-      .map((l) => ({ ...l, periodLopDays: lopDaysInMonth(l.fromDate, l.toDate, l.lopDays, year, month) }))
+      .map((l) => ({ ...l, periodLopDays: lopDaysInMonth(l.fromDate, l.toDate, l.lopDays, year, month, l.weeklyOffDay) }))
       .filter((l) => l.periodLopDays > 0);
     const lopDays = lopLeaves.reduce((sum, l) => sum + l.periodLopDays, 0);
 

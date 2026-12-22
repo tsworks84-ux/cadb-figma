@@ -6,6 +6,17 @@ minor = new capability, patch = fix.
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.35.0 | 2026-12-20 | Attendance punches show where they came from: the place name/address WhatsApp sends for a picked place, or a Google Maps address for a current-location share (looked up after the reply, nearby addresses reused); shown in the day panel and under In/Out on Team Attendance → Daily |
+| v1.34.0 | 2026-12-20 | Staff attendance over WhatsApp: staff send IN/OUT and their location to the academy number; geofence check per centre (off-site flagged, not rejected), late marks from the first/last class (faculty) or centre/personal hours, work-from-home punches every 2 hours, each person's own weekly off; My Attendance / Team Attendance on the Leaves page and an Attendance tab on the employee profile (EMP_ATTENDANCE module); WhatsApp leave/claim notices now opt-in (WHATSAPP_NOTIFICATIONS=1) |
+| v1.33.0 | 2026-12-10 | Per-employee weekly off (any day, default Sunday): set on the employee, in New Employee, or in bulk from Employees → Weekly Offs; leave days, the sandwich rule, LoP month split and comp-off weekly-off checks follow each person's own weekly off (stored on each new leave) |
+| v1.32.1 | 2026-12-10 | Exam setter/reviewer/evaluator pickers list the subject's teachers first, then all other staff (faculty not yet on a batch, e.g. Chemistry, were missing); claims report shows both Date of Claim and Date of Submission |
+| v1.32.0 | 2026-11-27 | Vendor management: vendor onboarding with approval and KYC documents (bank-detail changes need re-approval); vendor payment requests → approval by the designated authority → Accounts records payments (transaction ref, amount, TDS, mode, date), part payments, Excel export; new VENDORS / VENDOR_PAYMENTS permission modules (Super Admin only by default) |
+| v1.31.1 | 2026-11-26 | Marks entry: student names no longer scroll over the column titles; Exam Code optional and can repeat across exams; exam start/end times in 5-minute steps |
+| v1.31.0 | 2026-11-21 | Academic Settings → Curriculum: chapter/topic/subtopic lists by subject, grade and board (xlsx import/export, manual rows), offered as tick-box topics in New Exam, Assignments and Schedule; seeded with 40 curricula (Foundation, CBSE, ICSE, JEE/NEET) |
+| v1.30.1 | 2026-11-21 | Saved exam templates picked from a dropdown in the New Exam window |
+| v1.30.0 | 2026-11-21 | New Exam layout (exam code, papers → sections → subjects → question ranges, Save as Template); exam ops: blueprint step removed, setter ≠ reviewer enforced, subject-faculty pickers, per-subject evaluators with evaluation windows, opt-in student/parent emails, Controllers edit exam settings; Employees Active/Archive and on-staff-only staff dropdowns |
+| v1.29.0 | 2026-11-13 | Hybrid (pen & paper + online) exam mode; syllabus sign-off by every batch subject teacher before the blueprint (subject-head/Controller fallback, Controller bypass with reason) |
+| v1.28.0 | 2026-11-12 | Exam operations: 16-step exam cycle with owners, deadlines, reminders, blueprint + subject-head approval, results release gate, EXAMS module + read-only exam viewers, exam tasks in My To-Do |
 | v1.27.0 | 2026-11-07 | Grouped sidebar, revenue/leave overflow fixes, revenue crash fix |
 | v1.26.0 | 2026-11-07 | Assessments list paging/search + import keeps attendance |
 | v1.25.0 | 2026-11-04 | Auto Loss of Pay for leave beyond balance |

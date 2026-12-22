@@ -16,3 +16,6 @@ uploads/
 
 # Phase 2 partner-db generated Prisma client
 packages/partner-db/generated/
+
+# Private files served only through authenticated API routes (vendor documents)
+storage/

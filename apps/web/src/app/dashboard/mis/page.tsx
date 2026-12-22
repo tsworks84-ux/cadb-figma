@@ -1154,6 +1154,7 @@ interface ClaimRow {
   claimedAmount:  number;
   approvedAmount: number | null;
   status:         string;
+  expenseDate:    string | null;
   submittedAt:    string;
   resolvedAt:     string | null;
   paidAt:         string | null;
@@ -1309,7 +1310,8 @@ function ClaimsReport() {
                     <thead>
                       <tr className="bg-[#5B21B6] text-white text-left">
                         <th className="px-3 py-2 whitespace-nowrap">Claim No.</th>
-                        <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                        <th className="px-3 py-2 whitespace-nowrap">Date of Claim</th>
+                        <th className="px-3 py-2 whitespace-nowrap">Submitted On</th>
                         <th className="px-3 py-2 whitespace-nowrap">Employee</th>
                         <th className="px-3 py-2 whitespace-nowrap">Department</th>
                         <th className="px-3 py-2 whitespace-nowrap">Type</th>
@@ -1323,6 +1325,7 @@ function ClaimsReport() {
                       {rows.slice(0, 10).map((r, i) => (
                         <tr key={r.claimNumber} className={i % 2 === 0 ? "bg-white" : "bg-violet-50/30"}>
                           <td className="px-3 py-2 font-mono text-gray-500 whitespace-nowrap">{r.claimNumber}</td>
+                          <td className="px-3 py-2 text-gray-500 whitespace-nowrap">{r.expenseDate ?? "—"}</td>
                           <td className="px-3 py-2 text-gray-500 whitespace-nowrap">{r.submittedAt}</td>
                           <td className="px-3 py-2 font-medium text-gray-800 whitespace-nowrap">{r.name}</td>
                           <td className="px-3 py-2 text-gray-500 whitespace-nowrap">{r.department}</td>
