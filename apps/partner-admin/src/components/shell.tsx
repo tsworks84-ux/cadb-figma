@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Activity, Building2, ClipboardCheck, FolderKanban, GraduationCap, Layers, LogOut, Menu, UserCircle, X } from "lucide-react";
+import { Activity, Building2, ClipboardCheck, FolderKanban, GraduationCap, Layers, LogOut, Menu, ShieldCheck, UserCircle, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -11,6 +11,8 @@ import { useMe } from "@/lib/queries";
 const NAV = [
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/batches", label: "Batches", icon: Layers },
+  { href: "/users", label: "Users", icon: Users },
+  { href: "/roles", label: "Roles", icon: ShieldCheck },
   { href: "/data-quality", label: "Data quality", icon: ClipboardCheck },
   { href: "/partners", label: "Partners", icon: Building2 },
   { href: "/boards", label: "Boards", icon: GraduationCap },

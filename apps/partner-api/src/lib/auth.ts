@@ -27,6 +27,15 @@ export const hashToken = (token: string) => createHash("sha256").update(token).d
 
 export const PASSWORD_MIN = 10;
 
+// Temporary passwords are read off a screen and typed by hand, so leave out
+// characters that look alike (I l 1, O 0, S 5, B 8) and group them in fours.
+const READABLE = "abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXYZ234679";
+export function readablePassword() {
+  const bytes = randomBytes(16);
+  const chars = [...bytes].map((b) => READABLE[b % READABLE.length]).join("");
+  return chars.match(/.{4}/g)!.join("-");
+}
+
 // Routes a user who must change their password may still reach.
 const PASSWORD_CHANGE_ALLOWED = new Set(["/admin/v1/auth/me", "/admin/v1/auth/change-password", "/admin/v1/auth/logout"]);
 
