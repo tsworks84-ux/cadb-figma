@@ -127,3 +127,92 @@ export interface AuditRow {
 }
 
 export interface Paged<T> { total: number; page: number; pageSize: number; rows: T[] }
+
+// ─── Partner access (M3) ────────────────────────────────────────────────────
+
+export type SchoolLevel = "FULL" | "SUMMARY" | "BENCHMARK";
+export type DataGroup = "IDENTITY" | "ACADEMIC" | "PERSONAL" | "PARENT_CONTACT" | "FEES";
+
+export const LEVEL_LABEL: Record<SchoolLevel, string> = { FULL: "Full", SUMMARY: "Summary", BENCHMARK: "Benchmark" };
+export const LEVEL_HELP: Record<SchoolLevel, string> = {
+  FULL: "Every granted report, down to batch and individual student.",
+  SUMMARY: "School totals only. No batch or student rows.",
+  BENCHMARK: "Only in group comparisons, anonymised, never named.",
+};
+
+export interface ReportDef {
+  key: string;
+  name: string;
+  description: string;
+  formats: ("PDF" | "Excel")[];
+  minLevel: SchoolLevel;
+  studentRows: boolean;
+}
+export interface DataGroupDef { key: DataGroup; name: string; fields: string; defaultOn: boolean }
+export interface ReportCatalog { reports: ReportDef[]; dataGroups: DataGroupDef[] }
+
+export interface ReportPermission { reportKey: string; canView: boolean; canDownload: boolean; dataGroups: DataGroup[] }
+
+export interface PartnerRole {
+  id: string;
+  partnerId: string;
+  name: string;
+  description: string | null;
+  partner: { id: string; name: string };
+  userCount: number;
+  permissions: ReportPermission[];
+}
+
+export interface PartnerUserListItem {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  partner: { id: string; name: string };
+  role: { id: string; name: string };
+  projectCount: number;
+  schoolCount: number;
+}
+
+export interface UserGrant {
+  projectId: string;
+  internalName: string;
+  displayName: string;
+  type: ProjectType;
+  status: ProjectStatus;
+  schools: { schoolId: string; name: string | null; level: SchoolLevel | null }[];
+}
+
+export interface EffectiveAccess {
+  active: boolean;
+  blockedReason: string | null;
+  reports: (ReportPermission & { source: "role" | "override" })[];
+  projects: { projectId: string; displayName: string; type: ProjectType; schools: { schoolId: string; level: SchoolLevel }[] }[];
+}
+
+export interface PartnerUserDetail {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  partner: { id: string; name: string; displayName: string; isArchived: boolean };
+  role: { id: string; name: string };
+  overrides: ReportPermission[];
+  grants: UserGrant[];
+  access: EffectiveAccess;
+}
+
+export interface PartnerActivityRow {
+  id: string;
+  action: "LOGIN" | "VIEW" | "DOWNLOAD";
+  reportKey: string | null;
+  rowCount: number | null;
+  ip: string | null;
+  at: string;
+  user: { id: string; name: string; email: string; partner: { name: string } };
+}

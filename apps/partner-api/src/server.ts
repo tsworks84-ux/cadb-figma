@@ -12,6 +12,8 @@ import { adminProjectRoutes } from "./routes/admin/projects.js";
 import { adminBatchRoutes } from "./routes/admin/batches.js";
 import { adminDataQualityRoutes } from "./routes/admin/dataQuality.js";
 import { adminAuditRoutes } from "./routes/admin/audit.js";
+import { adminRoleRoutes } from "./routes/admin/roles.js";
+import { adminPartnerUserRoutes } from "./routes/admin/partnerUsers.js";
 
 // partner-api is never exposed to browsers. Only the partner-admin and
 // partner-web servers call it, over localhost or a private network, and every
@@ -59,6 +61,8 @@ await server.register(
     await admin.register(adminBatchRoutes);
     await admin.register(adminDataQualityRoutes);
     await admin.register(adminAuditRoutes);
+    await admin.register(adminRoleRoutes);
+    await admin.register(adminPartnerUserRoutes);
   },
   { prefix: "/admin/v1" },
 );

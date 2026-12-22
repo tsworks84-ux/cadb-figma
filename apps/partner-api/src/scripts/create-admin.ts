@@ -6,9 +6,8 @@
 // The password comes from ADMIN_INITIAL_PASSWORD, or a random one is printed
 // once. Either way the user must change it at first sign-in.
 import { parseArgs } from "util";
-import { randomBytes } from "crypto";
 import { partnerDb } from "../db.js";
-import { hashPassword, PASSWORD_MIN } from "../lib/auth.js";
+import { hashPassword, PASSWORD_MIN, readablePassword } from "../lib/auth.js";
 
 const { values } = parseArgs({
   options: {
@@ -24,15 +23,6 @@ const email = values.email?.trim().toLowerCase();
 if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("--email is required");
 const role = values.role === "OWNER" ? "OWNER" : values.role === "MANAGER" ? "MANAGER" : null;
 if (!role) throw new Error("--role must be OWNER or MANAGER");
-
-// Temporary passwords are read off a screen and typed by hand, so leave out
-// characters that look alike (I l 1, O 0, S 5, B 8) and group them in fours.
-const ALPHABET = "abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXYZ234679";
-function readablePassword() {
-  const bytes = randomBytes(16);
-  const chars = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
-  return chars.match(/.{4}/g)!.join("-");
-}
 
 const generated = !process.env.ADMIN_INITIAL_PASSWORD;
 const password = process.env.ADMIN_INITIAL_PASSWORD ?? readablePassword();

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
-import type { AcademicYear, Board, Grade, Me, Partner, School } from "./types";
+import type { AcademicYear, Board, Grade, Me, Partner, PartnerRole, ReportCatalog, School } from "./types";
 
 // Query keys share prefixes so one invalidation refreshes lists and details
 // together: ["projects"] covers ["projects", id], ["batches"] covers every
@@ -19,3 +19,12 @@ export const useAcademicYears = () =>
 
 export const useBoards = () => useQuery({ queryKey: ["boards"], queryFn: () => api<Board[]>("/boards") });
 export const usePartners = () => useQuery({ queryKey: ["partners"], queryFn: () => api<Partner[]>("/partners") });
+
+export const useReportCatalog = () =>
+  useQuery({ queryKey: ["report-catalog"], queryFn: () => api<ReportCatalog>("/report-catalog"), staleTime: Infinity });
+export const useRoles = (partnerId: string | undefined) =>
+  useQuery({
+    queryKey: ["roles", partnerId],
+    queryFn: () => api<PartnerRole[]>(`/roles?partnerId=${encodeURIComponent(partnerId!)}`),
+    enabled: !!partnerId,
+  });
