@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { formatDate, getInitials } from "@/lib/utils";
-import { Plus, Search, Trash2, ChevronDown, X, AlertTriangle, UserCheck, UserX, Users, CalendarOff, UserPlus, LogOut, Upload, Download, MoreVertical, Filter, ChevronRight, Eye, Copy, CalendarDays, Receipt, Archive } from "lucide-react";
+import { Plus, Search, Trash2, ChevronDown, X, AlertTriangle, UserCheck, UserX, Users, CalendarOff, UserPlus, LogOut, Upload, Download, MoreVertical, Filter, ChevronRight, Eye, Copy, CalendarDays, Receipt, Archive, Clock } from "lucide-react";
 import Link from "next/link";
 import type { EmployeeListItem } from "@cadb/types";
 import { toast } from "sonner";
@@ -408,7 +408,8 @@ export default function EmployeesPage() {
   const permissions = usePermissions();
   const canViewAllLeaves = permissions.EMP_ALL_LEAVES?.canView ?? false;
   const canViewAllClaims = permissions.EMP_ALL_CLAIMS?.canView ?? false;
-  const hasHeaderActions = isAdmin || canViewAllLeaves || canViewAllClaims;
+  const canViewAttendance = permissions.EMP_ATTENDANCE?.canView ?? false;
+  const hasHeaderActions = isAdmin || canViewAllLeaves || canViewAllClaims || canViewAttendance;
   const [showWeeklyOffs, setShowWeeklyOffs] = useState(false);
 
   // Filters
@@ -662,6 +663,14 @@ export default function EmployeesPage() {
                 className="px-3 py-2 border border-gray-200 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2"
               >
                 <Receipt className="h-4 w-4" /> Claims
+              </Link>
+            )}
+            {canViewAttendance && (
+              <Link
+                href="/dashboard/employees/attendance"
+                className="px-3 py-2 border border-gray-200 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+              >
+                <Clock className="h-4 w-4" /> Attendance
               </Link>
             )}
             {isAdmin && (
