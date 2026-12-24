@@ -109,6 +109,12 @@ while deciding.
   saved choice visible after the person has left). Where a subject is chosen (class, assignment, exam paper), only
   that subject's faculty are offered: people who teach it in any batch (`BatchSubject`), plus its head for exam
   pickers. If nobody is mapped to the subject yet, all on-staff people are offered instead of an empty list.
+- **My Team = direct reports.** A manager's team is derived from `Employee.reportingToId`: everyone on staff whose
+  Reporting Manager is that manager (archived people and DRAFTs drop off automatically). There is no separate team
+  list: adding someone to a team sets their Reporting Manager (moving them off any other team) and removing them
+  clears it, both audit-logged. Task assignment (non-admins) and the leave-history view use the same rule. The old
+  `TeamMembership` table is no longer read.
+- **Faculty category** (`Employee.facultyCategories`): any of JEE Main, JEE Advanced, NEET, Foundation.
 
 ---
 
@@ -150,8 +156,9 @@ means *on*. Delivery is asynchronous with retries (ARCHITECTURE §7).
 
 ### 6.1 Schedule
 Recurring classes are created as a **set of real `Schedule` rows** (one per occurrence, tied by
-`recurrenceId`) because attendance and status are per class. Per-weekday times are supported; the server
-computes the preview. Deleting can target one class or the series.
+`recurrenceId`) because attendance and status are per class. Every ticked weekday carries its own start/end
+time; the form's *Set time* row copies one time onto newly ticked days, the ticked days, or all weekdays
+(Mon–Sat). The server computes the preview. Deleting can target one class or the series.
 
 ### 6.2 Assessments (exams)
 - An exam has **papers × subject slots** (`ExamSubject`), batches, date/time, total marks. Presets exist for
@@ -308,6 +315,9 @@ There is no grace period: whole minutes are compared, so 09:30:59 against 09:30 
 | Faculty | First class start / last class end in Schedule, that day, at the city of the centre they checked IN at (cancelled classes ignored) | no class → no late mark |
 | Fixed hours | The employee's own in/out times, else the centre's default in/out | none set → no late mark |
 | Work from home | Every gap between consecutive punches, from IN to OUT (or to now), must be ≤ 120 min | — |
+
+**Hours logged** (Team Attendance → Daily) is first IN to last OUT. Today with no OUT yet counts to now ("so far");
+a past day with no OUT shows no hours (it carries the *No OUT* flag). Breaks are not deducted.
 
 The mode is automatic unless HR sets one on the profile. **Faculty** = teaches any scheduled class, or has a
 designation containing faculty/teacher/lecturer/professor/tutor. **Work from home** = work location
