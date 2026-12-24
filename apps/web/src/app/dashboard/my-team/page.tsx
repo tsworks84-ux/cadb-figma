@@ -21,7 +21,6 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 interface TeamMember {
   id: string;
   memberId: string;
-  addedAt: string;
   presence: "PRESENT" | "ON_LEAVE";
   activeLeave: { leaveType: string; fromDate: string; toDate: string } | null;
   tasks: { total: number; due: number; completed: number };
@@ -491,9 +490,15 @@ function AddMemberPanel({ ownerId, onClose }: { ownerId: string; onClose: () => 
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-gray-900">{emp.firstName} {emp.lastName}</p>
                   <p className="text-xs text-gray-500 truncate">{emp.employeeCode} · {emp.designation?.title} · {emp.department?.name}</p>
+                  {emp.reportingTo && (
+                    <p className="text-xs text-amber-700 truncate">Reports to {emp.reportingTo.firstName} {emp.reportingTo.lastName}</p>
+                  )}
                 </div>
                 <button
-                  onClick={() => addMutation.mutate(emp.id)}
+                  onClick={() => {
+                    if (emp.reportingTo && !confirm(`${emp.firstName} ${emp.lastName} reports to ${emp.reportingTo.firstName} ${emp.reportingTo.lastName}. Adding them here changes their reporting manager. Continue?`)) return;
+                    addMutation.mutate(emp.id);
+                  }}
                   disabled={addMutation.isPending}
                   className="shrink-0 inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
                   style={{ backgroundColor: "#2C3E7C" }}
@@ -506,7 +511,7 @@ function AddMemberPanel({ ownerId, onClose }: { ownerId: string; onClose: () => 
         ) : q.length > 0 ? (
           <p className="mt-3 text-sm text-gray-400 text-center py-4 bg-white rounded-xl border border-gray-100">No matching employees found</p>
         ) : (
-          <p className="mt-3 text-xs text-blue-600 text-center py-3">Start typing to search all employees</p>
+          <p className="mt-3 text-xs text-blue-600 text-center py-3">Start typing to search. Adding someone makes this person their reporting manager.</p>
         )}
       </div>
     </div>
@@ -1172,7 +1177,7 @@ function MemberCard({
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (confirm(`Remove ${tm.member.firstName} ${tm.member.lastName} from your team?`))
+                      if (confirm(`Remove ${tm.member.firstName} ${tm.member.lastName} from your team? Their reporting manager will be cleared.`))
                         onRemove();
                     }}
                     className="p-2 hover:bg-red-50 rounded-md text-gray-300 hover:text-red-500"

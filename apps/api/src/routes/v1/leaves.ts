@@ -855,13 +855,10 @@ export async function leaveRoutes(fastify: FastifyInstance) {
     const { employeeId } = request.params as { employeeId: string };
 
     // Admins, the employee's immediate supervisor, the head of a department they
-    // belong to, or a custom role granted EMP_LEAVES view. Falls back to an
-    // explicit My Team membership, which grants the same visibility.
+    // belong to, or a custom role granted EMP_LEAVES view. (My Team is now the
+    // supervisor's direct reports, so it needs no separate check.)
     const allowed = user.sub === employeeId
-      || await hasLeaveAuthorityOver(user, employeeId, "canView")
-      || (await prisma.teamMembership.findFirst({
-        where: { teamOwnerId: user.sub, memberId: employeeId },
-      })) !== null;
+      || await hasLeaveAuthorityOver(user, employeeId, "canView");
 
     if (!allowed) {
       return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });

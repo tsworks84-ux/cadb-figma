@@ -41,6 +41,13 @@ enum EmploymentType {
   INTERN
 }
 
+enum FacultyCategory {
+  JEE_MAIN
+  JEE_ADVANCED
+  NEET
+  FOUNDATION
+}
+
 enum EmploymentStatus {
   DRAFT
   ACTIVE
@@ -393,6 +400,9 @@ model Employee {
   // Weekly off: 0 = Sunday … 6 = Saturday. Drives the sandwich rule in leave
   // and LoP maths (an off day inside a leave is charged, one at either end isn't).
   weeklyOffDay Int @default(0)
+
+  // Faculty category: which programmes they teach for. Any number, including none.
+  facultyCategories FacultyCategory[] @default([])
 
   // Attendance (WhatsApp IN/OUT). Null mode = derived: FACULTY if they teach any
   // scheduled class, REMOTE if their work location is "Remote", else FIXED_HOURS.

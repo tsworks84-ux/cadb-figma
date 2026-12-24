@@ -24,6 +24,15 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
+const FACULTY_CATEGORIES = [
+  { value: "JEE_MAIN", label: "JEE Main" },
+  { value: "JEE_ADVANCED", label: "JEE Advanced" },
+  { value: "NEET", label: "NEET" },
+  { value: "FOUNDATION", label: "Foundation" },
+];
+const facultyCategoryText = (cats?: string[] | null) =>
+  cats?.length ? FACULTY_CATEGORIES.filter((c) => cats.includes(c.value)).map((c) => c.label).join(", ") : null;
+
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 // ─── Tab config ─────────────────────────────────────────────────────────────
@@ -3601,6 +3610,7 @@ function EditEmploymentInlineForm({
     reportingToId:    emp.reportingTo?.id ?? "",
     workLocation:     emp.workLocation ?? "",
     weeklyOffDay:     String(emp.weeklyOffDay ?? 0),
+    facultyCategories: (emp.facultyCategories ?? []) as string[],
   });
 
   const mutation = useMutation({
@@ -3615,6 +3625,7 @@ function EditEmploymentInlineForm({
         reportingToId:    form.reportingToId || null,
         workLocation:     form.workLocation || null,
         weeklyOffDay:     Number(form.weeklyOffDay),
+        facultyCategories: form.facultyCategories,
       };
       return api.patch(`/api/v1/employees/${employeeId}`, payload);
     },
@@ -3677,6 +3688,27 @@ function EditEmploymentInlineForm({
         <EmpFSelect label="Weekly Off" value={form.weeklyOffDay} onChange={(e) => setForm({ ...form, weeklyOffDay: e.target.value })}>
           {WEEKDAY_NAMES.map((d, i) => <option key={d} value={String(i)}>{d}</option>)}
         </EmpFSelect>
+        <div className="md:col-span-2">
+          <label className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Faculty Category</label>
+          <div className="flex flex-wrap gap-2">
+            {FACULTY_CATEGORIES.map((c) => {
+              const on = form.facultyCategories.includes(c.value);
+              return (
+                <label key={c.value} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${on ? "border-[#2C3E7C] bg-[#2C3E7C]/5 text-[#2C3E7C] font-medium" : "border-gray-200 text-gray-700"}`}>
+                  <input
+                    type="checkbox" checked={on} className="h-4 w-4 accent-[#2C3E7C]"
+                    onChange={() => setForm({
+                      ...form,
+                      facultyCategories: on ? form.facultyCategories.filter((x) => x !== c.value) : [...form.facultyCategories, c.value],
+                    })}
+                  />
+                  {c.label}
+                </label>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-xs text-gray-400">For faculty. Tick every programme they teach for.</p>
+        </div>
       </div>
       <div className="flex gap-3 pt-2 border-t border-gray-100">
         <button type="button" onClick={onClose} className="px-4 py-2 text-sm border border-gray-200 rounded-md hover:bg-gray-50">Cancel</button>
@@ -4436,6 +4468,7 @@ export default function EmployeeDetailPage() {
                 <Field label="Reporting To" value={emp.reportingTo ? `${emp.reportingTo.firstName} ${emp.reportingTo.lastName}` : null} />
                 <Field label="Work Location" value={(emp as any).workLocation} />
                 <Field label="Weekly Off" value={WEEKDAY_NAMES[(emp as any).weeklyOffDay ?? 0]} />
+                <Field label="Faculty Category" value={facultyCategoryText((emp as any).facultyCategories)} />
               </div>
               )}
             </div>
@@ -4834,6 +4867,7 @@ export default function EmployeeDetailPage() {
                 <Field label="Reporting To" value={emp.reportingTo ? `${emp.reportingTo.firstName} ${emp.reportingTo.lastName}` : null} />
                 <Field label="Work Location" value={(emp as any).workLocation} />
                 <Field label="Weekly Off" value={WEEKDAY_NAMES[(emp as any).weeklyOffDay ?? 0]} />
+                <Field label="Faculty Category" value={facultyCategoryText((emp as any).facultyCategories)} />
               </div>
               )}
             </div>
@@ -5384,9 +5418,15 @@ export default function EmployeeDetailPage() {
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-gray-900">{emp.firstName} {emp.lastName}</p>
                           <p className="text-xs text-gray-500">{emp.employeeCode} · {emp.designation?.title} · {emp.department?.name}</p>
+                          {emp.reportingTo && (
+                            <p className="text-xs text-amber-700">Reports to {emp.reportingTo.firstName} {emp.reportingTo.lastName}</p>
+                          )}
                         </div>
                         <button
-                          onClick={() => addMemberMutation.mutate(emp.id)}
+                          onClick={() => {
+                            if (emp.reportingTo && !confirm(`${emp.firstName} ${emp.lastName} reports to ${emp.reportingTo.firstName} ${emp.reportingTo.lastName}. Adding them here changes their reporting manager. Continue?`)) return;
+                            addMemberMutation.mutate(emp.id);
+                          }}
                           disabled={addMemberMutation.isPending}
                           className="ml-3 shrink-0 inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60"
                           style={{ backgroundColor: "#2C3E7C" }}
@@ -5418,7 +5458,7 @@ export default function EmployeeDetailPage() {
               ) : teamMembers.length === 0 ? (
                 <div className="py-10 text-center">
                   <UsersRound className="mx-auto h-8 w-8 text-gray-300 mb-2" />
-                  <p className="text-sm text-gray-400">No team members added yet</p>
+                  <p className="text-sm text-gray-400">Nobody on staff reports to this person</p>
                 </div>
               ) : (
                 <ul className="divide-y divide-gray-50">
@@ -5446,7 +5486,7 @@ export default function EmployeeDetailPage() {
                         )}
                         <button
                           onClick={() => {
-                            if (confirm(`Remove ${tm.member.firstName} ${tm.member.lastName} from this team?`))
+                            if (confirm(`Remove ${tm.member.firstName} ${tm.member.lastName} from this team? Their reporting manager will be cleared.`))
                               removeMemberMutation.mutate(tm.memberId);
                           }}
                           disabled={removeMemberMutation.isPending}

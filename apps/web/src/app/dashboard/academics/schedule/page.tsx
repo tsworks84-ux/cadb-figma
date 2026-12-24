@@ -623,7 +623,8 @@ type ScheduleForm = {
   academicYear: string; batchIds: string[]; subjectId: string; employeeId: string;
   locationId: string; mode: "ONLINE" | "OFFLINE"; date: string; startTime: string; endTime: string; topics: string; notes: string;
   // "Add multiple schedules" — a date range plus per-weekday times.
-  endDate: string; sameTime: boolean;
+  endDate: string;
+  // The "Set time" row: copied into a day when it is ticked, or onto many days at once.
   commonStart: string; commonEnd: string;
   days: DayRow[]; // indexed 0 = Sunday … 6 = Saturday
   skipConflicts: boolean;
@@ -727,8 +728,8 @@ function buildMultiPayload(form: ScheduleForm) {
       .filter((d) => d.on)
       .map((d) => ({
         weekday: d.weekday,
-        startTime: form.sameTime ? form.commonStart : d.startTime,
-        endTime:   form.sameTime ? form.commonEnd   : d.endTime,
+        startTime: d.startTime,
+        endTime:   d.endTime,
       })),
     skipConflicts: form.skipConflicts,
     // So the server builds instants in the user's zone, not its own (prod is UTC).
@@ -747,7 +748,7 @@ function ScheduleModal({
   const emptyForm = (): ScheduleForm => ({
     academicYear: defaultYear, batchIds: [], subjectId: "", employeeId: "",
     locationId: "", mode: "OFFLINE", date: "", startTime: "", endTime: "", topics: "", notes: "",
-    endDate: "", sameTime: true, commonStart: DEFAULT_TIME, commonEnd: DEFAULT_TIME,
+    endDate: "", commonStart: DEFAULT_TIME, commonEnd: DEFAULT_TIME,
     days: blankDays(), skipConflicts: false,
   });
   const [form, setForm] = useState<ScheduleForm>(initial ?? emptyForm());
@@ -822,9 +823,7 @@ function ScheduleModal({
   // The preview is computed by the same server code that creates the classes,
   // so what is listed here is exactly what saving produces.
   const selectedDays = form.days.filter((d) => d.on).length;
-  const multiTimesValid = form.sameTime
-    ? form.commonEnd > form.commonStart
-    : form.days.every((d) => !d.on || d.endTime > d.startTime);
+  const multiTimesValid = form.days.every((d) => !d.on || d.endTime > d.startTime);
   const previewReady = Boolean(
     !scheduleId && form.academicYear && form.batchIds.length &&
     form.date && form.endDate && selectedDays > 0 && multiTimesValid
@@ -1027,44 +1026,44 @@ function ScheduleModal({
                   </div>
                 </MRow>
 
-                {/* Not an MRow: "Apply" belongs to the checkbox, so the box leads the
-                    line. Left in the label column it read as a stray box mid-row. */}
-                <div className="flex flex-col sm:flex-row sm:gap-4" style={{ marginBottom: 14 }}>
-                  <div className="sm:w-[110px] shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <label className="flex items-center gap-2 cursor-pointer" style={{ minHeight: 42 }}>
-                      <input
-                        type="checkbox"
-                        checked={form.sameTime}
-                        onChange={(e) => setForm({ ...form, sameTime: e.target.checked })}
-                        style={{ width: 16, height: 16, accentColor: D.nav2 }}
-                      />
-                      <span style={{ fontSize: 14, color: D.ink }}>
-                        <strong style={{ fontWeight: 700 }}>Apply</strong> Same Time to Schedules
-                      </span>
-                    </label>
+                {/* One time pair to copy onto days: ticking a day picks it up, and the
+                    buttons stamp it onto the ticked days or every weekday (Mon–Sat). */}
+                <MRow label="Set time" align="start">
+                  <TimePair>
+                    <TimeSelect value={form.commonStart} onChange={(v) => setForm({ ...form, commonStart: v })} />
+                    <TimeSelect value={form.commonEnd} onChange={(v) => setForm({ ...form, commonEnd: v })} />
+                  </TimePair>
+                  {/* Both start at 5:00 AM, so hold the error back until a day is ticked. */}
+                  {selectedDays > 0 && form.commonEnd <= form.commonStart && (
+                    <p style={{ fontSize: 12, color: "#ef4444", margin: "6px 0 0" }}>End time must be after start time</p>
+                  )}
+                  <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      disabled={selectedDays === 0 || form.commonEnd <= form.commonStart}
+                      onClick={() => setForm({ ...form, days: form.days.map((d) => (d.on ? { ...d, startTime: form.commonStart, endTime: form.commonEnd } : d)) })}
+                      className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+                      style={{ borderColor: D.line, color: D.nav2, background: "white" }}
+                    >
+                      Apply to ticked days
+                    </button>
+                    <button
+                      type="button"
+                      disabled={form.commonEnd <= form.commonStart}
+                      onClick={() => setForm({ ...form, days: form.days.map((d, i) => (i === 0 ? d : { on: true, startTime: form.commonStart, endTime: form.commonEnd })) })}
+                      className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+                      style={{ borderColor: D.line, color: D.nav2, background: "white" }}
+                    >
+                      Apply to all weekdays (Mon–Sat)
+                    </button>
                   </div>
-                </div>
-
-                {form.sameTime && (
-                  <MRow label="Time" required>
-                    <TimePair>
-                      <TimeSelect value={form.commonStart} onChange={(v) => setForm({ ...form, commonStart: v })} />
-                      <TimeSelect value={form.commonEnd} onChange={(v) => setForm({ ...form, commonEnd: v })} />
-                    </TimePair>
-                    {/* Both default to 5:00 AM as in the reference form, so hold the
-                        error back until a day is actually ticked. */}
-                    {selectedDays > 0 && form.commonEnd <= form.commonStart && (
-                      <p style={{ fontSize: 12, color: "#ef4444", margin: "6px 0 0" }}>End time must be after start time</p>
-                    )}
-                  </MRow>
-                )}
+                </MRow>
 
                 <MRow label="Schedules" required align="start">
                   <div style={{ display: "grid", gap: 10 }}>
                     {WEEKDAY_LABELS.map((label, i) => {
                       const row = form.days[i];
-                      const bad = row.on && !form.sameTime && row.endTime <= row.startTime;
+                      const bad = row.on && row.endTime <= row.startTime;
                       const setRow = (patch: Partial<DayRow>) =>
                         setForm({ ...form, days: form.days.map((d, j) => (j === i ? { ...d, ...patch } : d)) });
                       return (
@@ -1073,21 +1072,22 @@ function ScheduleModal({
                             <input
                               type="checkbox"
                               checked={row.on}
-                              onChange={(e) => setRow({ on: e.target.checked })}
+                              onChange={(e) => setRow(e.target.checked
+                                // A newly ticked day starts from the Set time row.
+                                ? { on: true, startTime: form.commonStart, endTime: form.commonEnd }
+                                : { on: false })}
                               style={{ width: 16, height: 16, accentColor: D.nav2 }}
                             />
                             <span style={{ fontSize: 14, color: row.on ? D.ink : D.muted, fontWeight: row.on ? 600 : 400 }}>
                               {label}
                             </span>
                           </label>
-                          {!form.sameTime && (
-                            <div className="flex-1 min-w-0">
-                              <TimePair>
-                                <TimeSelect value={row.startTime} disabled={!row.on} onChange={(v) => setRow({ startTime: v })} />
-                                <TimeSelect value={row.endTime} disabled={!row.on} onChange={(v) => setRow({ endTime: v })} />
-                              </TimePair>
-                            </div>
-                          )}
+                          <div className="flex-1 min-w-0">
+                            <TimePair>
+                              <TimeSelect value={row.startTime} disabled={!row.on} onChange={(v) => setRow({ startTime: v })} />
+                              <TimeSelect value={row.endTime} disabled={!row.on} onChange={(v) => setRow({ endTime: v })} />
+                            </TimePair>
+                          </div>
                           {bad && <span style={{ fontSize: 12, color: "#ef4444" }} className="shrink-0">End must be after start</span>}
                         </div>
                       );
