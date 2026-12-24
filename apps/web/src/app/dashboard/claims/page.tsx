@@ -513,7 +513,8 @@ function ClaimDetailModal({ claimId, onClose, isAdmin }: {
           </div>
         )}
 
-        {claim.rejectionNote && (
+        {/* rejectionNote doubles as the approver's optional note on an approval */}
+        {claim.rejectionNote && (claim.status === "REJECTED" ? (
           <div className="flex items-start gap-2 rounded-lg bg-red-50 border border-red-200 px-4 py-3">
             <XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
             <div>
@@ -521,7 +522,15 @@ function ClaimDetailModal({ claimId, onClose, isAdmin }: {
               <p className="text-sm text-red-700">{claim.rejectionNote}</p>
             </div>
           </div>
-        )}
+        ) : (
+          <div className="flex items-start gap-2 rounded-lg bg-green-50 border border-green-200 px-4 py-3">
+            <CheckCircle className="h-4 w-4 text-green-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-semibold text-green-800 mb-0.5">Approver&apos;s Note</p>
+              <p className="text-sm text-green-800">{claim.rejectionNote}</p>
+            </div>
+          </div>
+        ))}
 
         {/* Cancellation trail */}
         {claim.status === "CANCELLATION_PENDING" && (
