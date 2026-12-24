@@ -82,10 +82,8 @@ export async function taskRoutes(fastify: FastifyInstance) {
       // SA / HR_ADMIN can assign to anyone; everyone else must assign to their own team members
       const isSuperAssigner = user.role === "SUPER_ADMIN" || user.role === "HR_ADMIN";
       if (!isSuperAssigner) {
-        const membership = await prisma.teamMembership.findFirst({
-          where: { teamOwnerId: user.sub, memberId: d.assignedToId },
-        });
-        if (!membership) {
+        // Team = people who report to you (Employee.reportingToId).
+        if (assignee.reportingToId !== user.sub) {
           return reply.status(403).send({
             success: false,
             error: "You can only assign tasks to your own team members",

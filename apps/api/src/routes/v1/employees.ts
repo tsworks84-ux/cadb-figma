@@ -637,14 +637,6 @@ export async function employeeRoutes(fastify: FastifyInstance) {
             },
           });
 
-          if (d.reportingToId) {
-            await tx.teamMembership.upsert({
-              where: { teamOwnerId_memberId: { teamOwnerId: d.reportingToId, memberId: emp.id } },
-              create: { teamOwnerId: d.reportingToId, memberId: emp.id },
-              update: {},
-            });
-          }
-
           return emp;
         });
         break; // success — exit retry loop
@@ -728,6 +720,15 @@ export async function employeeRoutes(fastify: FastifyInstance) {
       updateData.weeklyOffDay = day;
     }
 
+    if (updateData.facultyCategories !== undefined) {
+      const ok = ["JEE_MAIN", "JEE_ADVANCED", "NEET", "FOUNDATION"];
+      const cats = updateData.facultyCategories;
+      if (!Array.isArray(cats) || cats.some((c) => !ok.includes(String(c)))) {
+        return reply.status(400).send({ success: false, error: "Faculty category must be any of JEE Main, JEE Advanced, NEET, Foundation", statusCode: 400 });
+      }
+      updateData.facultyCategories = [...new Set(cats.map(String))];
+    }
+
     if (updateData.panEncrypted !== undefined) {
       const pan = String(updateData.panEncrypted).trim().toUpperCase();
       if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
@@ -758,26 +759,8 @@ export async function employeeRoutes(fastify: FastifyInstance) {
       select: { id: true, employeeCode: true, firstName: true, lastName: true, updatedAt: true },
     });
 
-    // Sync team membership when reporting manager changes
-    if (updateData.reportingToId !== undefined) {
-      const oldManagerId = (existing as any).reportingToId as string | null;
-      const newManagerId = (updateData.reportingToId as string | null) ?? null;
-
-      if (oldManagerId !== newManagerId) {
-        if (oldManagerId) {
-          await prisma.teamMembership.deleteMany({
-            where: { teamOwnerId: oldManagerId, memberId: id },
-          });
-        }
-        if (newManagerId) {
-          await prisma.teamMembership.upsert({
-            where: { teamOwnerId_memberId: { teamOwnerId: newManagerId, memberId: id } },
-            create: { teamOwnerId: newManagerId, memberId: id },
-            update: {},
-          });
-        }
-      }
-    }
+    // My Team is derived from reportingToId (routes/v1/team.ts), so a manager
+    // change needs no separate sync.
 
     await prisma.auditLog.create({
       data: {

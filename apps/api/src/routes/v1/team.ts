@@ -3,6 +3,24 @@ import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate, requireRole } from "../../middleware/authenticate.js";
 import { IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
+import { WORKING_STATUSES } from "../../utils/staffStatus.js";
+import type { JwtPayload } from "@cadb/types";
+
+/**
+ * A manager's team is exactly the people whose Reporting Manager is that manager
+ * and who are still on staff. It is derived from Employee.reportingToId, not kept
+ * as a separate list, so:
+ *   • someone who leaves (terminated/resigned/retired/exited), or is still a DRAFT,
+ *     drops off the team automatically;
+ *   • nobody can sit on a team they don't report into.
+ * Adding a member therefore sets their Reporting Manager; removing clears it.
+ * (The old TeamMembership table is no longer read.)
+ */
+const onTeamOf = (managerId: string) => ({
+  reportingToId: managerId,
+  deletedAt: null,
+  status: { in: [...WORKING_STATUSES] },
+});
 
 async function getMemberStatus(memberId: string) {
   const today = new Date();
@@ -28,7 +46,7 @@ async function getMemberStatus(memberId: string) {
 
 async function findMember(memberId: string) {
   return prisma.employee.findFirst({
-    where: { id: memberId, deletedAt: null },
+    where: { id: memberId, deletedAt: null, status: { in: [...WORKING_STATUSES] } },
     select: {
       id: true,
       employeeCode: true,
@@ -49,16 +67,17 @@ export async function teamRoutes(fastify: FastifyInstance) {
   fastify.get("/:id/team", async (request, reply) => {
     const { id } = request.params as { id: string };
 
-    const memberships = await prisma.teamMembership.findMany({
-      where: { teamOwnerId: id },
-      orderBy: { addedAt: "asc" },
+    const reports = await prisma.employee.findMany({
+      where: onTeamOf(id),
+      select: { id: true },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
 
-    if (memberships.length === 0) {
+    if (reports.length === 0) {
       return reply.send({ success: true, data: [] });
     }
 
-    const memberIds = memberships.map((m) => m.memberId);
+    const memberIds = reports.map((m) => m.id);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -98,18 +117,17 @@ export async function teamRoutes(fastify: FastifyInstance) {
       return acc;
     }, {});
 
-    const data = memberships
-      .map((m) => {
-        const member = memberMap.get(m.memberId) ?? null;
-        const activeLeave = leaveMap.get(m.memberId) ?? null;
-        const tasks = taskMap[m.memberId] ?? [];
+    const data = memberIds
+      .map((memberId) => {
+        const member = memberMap.get(memberId) ?? null;
+        const activeLeave = leaveMap.get(memberId) ?? null;
+        const tasks = taskMap[memberId] ?? [];
         const total = tasks.length;
         const completed = tasks.filter((t) => t.status === "COMPLETED").length;
         const due = tasks.filter((t) => t.status !== "COMPLETED" && new Date(t.dueDate) < today).length;
         return {
-          id: m.id,
-          memberId: m.memberId,
-          addedAt: m.addedAt,
+          id: memberId,
+          memberId,
           member,
           presence: activeLeave ? "ON_LEAVE" : "PRESENT",
           activeLeave,
@@ -140,16 +158,37 @@ export async function teamRoutes(fastify: FastifyInstance) {
         return reply.status(404).send({ success: false, error: "Employee not found", statusCode: 404 });
       }
 
-      const membership = await prisma.teamMembership.upsert({
-        where: { teamOwnerId_memberId: { teamOwnerId: id, memberId: parsed.data.memberId } },
-        create: { teamOwnerId: id, memberId: parsed.data.memberId },
-        update: {},
+      const manager = await prisma.employee.findFirst({
+        where: { id, deletedAt: null, status: { in: [...WORKING_STATUSES] } },
+        select: { id: true },
       });
+      if (!manager) {
+        return reply.status(404).send({ success: false, error: "Manager not found or no longer on staff", statusCode: 404 });
+      }
 
-      const { presence, activeLeave } = await getMemberStatus(membership.memberId);
+      // Joining a team means reporting to its manager, so this moves the person
+      // off any other manager's team.
+      const before = await prisma.employee.findUnique({
+        where: { id: member.id }, select: { reportingToId: true },
+      });
+      if (before?.reportingToId !== id) {
+        await prisma.employee.update({ where: { id: member.id }, data: { reportingToId: id } });
+        await prisma.auditLog.create({
+          data: {
+            employeeId: (request.user as JwtPayload).sub,
+            action: "UPDATE",
+            entity: "Employee",
+            entityId: member.id,
+            oldValues: { reportingToId: before?.reportingToId ?? null },
+            newValues: { reportingToId: id, via: "team" },
+          },
+        });
+      }
+
+      const { presence, activeLeave } = await getMemberStatus(member.id);
       return reply.status(201).send({
         success: true,
-        data: { id: membership.id, memberId: membership.memberId, addedAt: membership.addedAt, member, presence, activeLeave, tasks: { total: 0, due: 0, completed: 0 } },
+        data: { id: member.id, memberId: member.id, member, presence, activeLeave, tasks: { total: 0, due: 0, completed: 0 } },
       });
     }
   );
@@ -160,7 +199,23 @@ export async function teamRoutes(fastify: FastifyInstance) {
     { preHandler: requireRole("SUPER_ADMIN", "HR_ADMIN", "DEPT_HEAD") },
     async (request, reply) => {
       const { id, memberId } = request.params as { id: string; memberId: string };
-      await prisma.teamMembership.deleteMany({ where: { teamOwnerId: id, memberId } });
+      // Leaving the team means no longer reporting to this manager.
+      const { count } = await prisma.employee.updateMany({
+        where: { id: memberId, reportingToId: id },
+        data: { reportingToId: null },
+      });
+      if (count) {
+        await prisma.auditLog.create({
+          data: {
+            employeeId: (request.user as JwtPayload).sub,
+            action: "UPDATE",
+            entity: "Employee",
+            entityId: memberId,
+            oldValues: { reportingToId: id },
+            newValues: { reportingToId: null, via: "team" },
+          },
+        });
+      }
       return reply.send({ success: true, data: null });
     }
   );
@@ -173,23 +228,22 @@ export async function teamRoutes(fastify: FastifyInstance) {
       const { id } = request.params as { id: string };
       const q = (request.query as any).q as string | undefined;
 
-      const existingIds = (
-        await prisma.teamMembership.findMany({
-          where: { teamOwnerId: id },
-          select: { memberId: true },
-        })
-      ).map((m) => m.memberId);
-
+      // Anyone on staff who doesn't already report here. Their current manager is
+      // returned so the UI can warn that adding them moves them.
       const employees = await prisma.employee.findMany({
         where: {
           deletedAt: null,
-          id: { notIn: [id, ...existingIds] },
+          status: { in: [...WORKING_STATUSES] },
+          id: { not: id },
+          OR: [{ reportingToId: null }, { reportingToId: { not: id } }],
           ...(q && {
-            OR: [
-              { firstName: { contains: q, mode: "insensitive" } },
-              { lastName: { contains: q, mode: "insensitive" } },
-              { employeeCode: { contains: q, mode: "insensitive" } },
-            ],
+            AND: [{
+              OR: [
+                { firstName: { contains: q, mode: "insensitive" } },
+                { lastName: { contains: q, mode: "insensitive" } },
+                { employeeCode: { contains: q, mode: "insensitive" } },
+              ],
+            }],
           }),
         },
         select: {
@@ -201,6 +255,7 @@ export async function teamRoutes(fastify: FastifyInstance) {
           status: true,
           designation: { select: { title: true } },
           department: { select: { name: true } },
+          reportingTo: { select: { firstName: true, lastName: true } },
         },
         orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
         take: 20,
