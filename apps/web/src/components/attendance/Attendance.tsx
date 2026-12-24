@@ -107,6 +107,23 @@ function fmtDistance(m: number | null) {
   return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`;
 }
 
+/**
+ * Hours logged on a day: first IN → last OUT. Today with no OUT yet counts up to now ("so far");
+ * a past day with no OUT has no end, so nothing is shown (the NO_OUT flag already says why).
+ */
+function loggedHours(d: DayResult | null | undefined, isToday: boolean): { text: string; ongoing: boolean } | null {
+  if (!d?.inAt) return null;
+  const end = d.outAt ? new Date(d.outAt).getTime() : isToday ? Date.now() : null;
+  if (end == null) return null;
+  const mins = Math.max(0, Math.round((end - new Date(d.inAt).getTime()) / 60_000));
+  return { text: `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`, ongoing: !d.outAt };
+}
+
+function HoursCell({ h }: { h: ReturnType<typeof loggedHours> }) {
+  if (!h) return <>—</>;
+  return <>{h.text}{h.ongoing && <span className="ml-1 text-xs font-normal text-gray-400">so far</span>}</>;
+}
+
 function fmtDay(ymd: string) {
   return new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 }
@@ -520,6 +537,7 @@ function DailyTeam() {
                 {r.day?.inAt && (
                   <p className="mt-1 text-sm text-gray-700">
                     <Clock size={12} className="mr-1 inline" />{istTime(r.day.inAt)} – {istTime(r.day.outAt)}
+                    {loggedHours(r.day, date === today) && <span className="font-medium text-gray-900"> · <HoursCell h={loggedHours(r.day, date === today)} /></span>}
                     {r.centreName && <span className="text-gray-500"> · {r.centreName}</span>}
                   </p>
                 )}
@@ -538,13 +556,14 @@ function DailyTeam() {
 
           {/* Desktop: table */}
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[52rem] text-sm">
+            <table className="w-full min-w-[58rem] text-sm">
               <thead>
                 <tr className="border-b border-gray-100 text-left text-xs uppercase text-gray-500">
                   <th className="px-4 py-2 font-medium">Employee</th>
                   <th className="px-4 py-2 font-medium">Status</th>
                   <th className="px-4 py-2 font-medium">In</th>
                   <th className="px-4 py-2 font-medium">Out</th>
+                  <th className="px-4 py-2 font-medium">Hours</th>
                   <th className="px-4 py-2 font-medium">Expected</th>
                   <th className="px-4 py-2 font-medium">Centre</th>
                   <th className="px-4 py-2 font-medium">Flags</th>
@@ -571,6 +590,9 @@ function DailyTeam() {
                     <td className={`px-4 py-2.5 ${r.day?.earlyMinutes ? "font-medium text-red-700" : "text-gray-700"}`}>
                       {istTime(r.day?.outAt ?? null)}{r.day?.earlyMinutes ? ` (−${r.day.earlyMinutes}m)` : ""}
                       {r.outPlace && <p className="max-w-[14rem] truncate text-xs font-normal text-gray-500" title={[r.outPlace.name, r.outPlace.address].filter(Boolean).join(" · ")}>{shortPlace(r.outPlace)}</p>}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-medium text-gray-900">
+                      <HoursCell h={loggedHours(r.day, date === today)} />
                     </td>
                     <td className="px-4 py-2.5 text-gray-500">
                       {r.day?.mode === "REMOTE"
