@@ -32,3 +32,18 @@ if [ -n "$hits" ]; then
   exit 1
 fi
 echo "OK: no Centum or CADB host references in ${#TARGETS[@]} partner locations."
+
+# Browser bundles must also never carry where the data service lives, the
+# header it checks, or the read-only database login's name.
+INTERNAL='127\.0\.0\.1|localhost:4[0-9]{3}|x-service-secret|PARTNER_SERVICE_SECRET|PARTNER_API_URL|partner_ro_|partner_rw_'
+STATIC=()
+for app in apps/partner-*; do [ -d "$app/.next/static" ] && STATIC+=("$app/.next/static"); done
+if [ ${#STATIC[@]} -gt 0 ]; then
+  leaks="$(grep -rliE "$INTERNAL" "${STATIC[@]}" 2>/dev/null || true)"
+  if [ -n "$leaks" ]; then
+    echo "FAIL: internal addresses or secret names in browser bundles:"
+    echo "$leaks" | sed 's/^/  /'
+    exit 1
+  fi
+  echo "OK: no internal addresses in ${#STATIC[@]} browser bundles."
+fi

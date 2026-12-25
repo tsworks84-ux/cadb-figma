@@ -14,6 +14,8 @@ import { adminDataQualityRoutes } from "./routes/admin/dataQuality.js";
 import { adminAuditRoutes } from "./routes/admin/audit.js";
 import { adminRoleRoutes } from "./routes/admin/roles.js";
 import { adminPartnerUserRoutes } from "./routes/admin/partnerUsers.js";
+import { partnerAuthRoutes } from "./routes/partner/auth.js";
+import { partnerDashboardRoutes } from "./routes/partner/dashboard.js";
 
 // partner-api is never exposed to browsers. Only the partner-admin and
 // partner-web servers call it, over localhost or a private network, and every
@@ -65,6 +67,16 @@ await server.register(
     await admin.register(adminPartnerUserRoutes);
   },
   { prefix: "/admin/v1" },
+);
+
+// Partner users (partner-web). Separate prefix and separate sessions: no admin
+// route accepts a partner token and no partner route accepts an admin token.
+await server.register(
+  async (partner) => {
+    await partner.register(partnerAuthRoutes);
+    await partner.register(partnerDashboardRoutes);
+  },
+  { prefix: "/partner/v1" },
 );
 
 const shutdown = async () => {
