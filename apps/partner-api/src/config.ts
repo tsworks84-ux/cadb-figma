@@ -33,5 +33,8 @@ export const config = {
   cadbReadUrl: loginUrl("CADB_READ_URL", "partner_ro_"),
   serviceSecret,
   adminSessionHours: Number(process.env.ADMIN_SESSION_HOURS ?? 12),
+  partnerSessionHours: Number(process.env.PARTNER_SESSION_HOURS ?? 12),
+  /** Minutes that computed dashboard figures are reused before being recalculated. */
+  metricsCacheMinutes: Number(process.env.METRICS_CACHE_MINUTES ?? 15),
   isDev: process.env.NODE_ENV === "development",
 };
