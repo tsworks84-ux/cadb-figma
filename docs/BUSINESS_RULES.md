@@ -319,6 +319,13 @@ There is no grace period: whole minutes are compared, so 09:30:59 against 09:30 
 **Hours logged** (Team Attendance → Daily) is first IN to last OUT. Today with no OUT yet counts to now ("so far");
 a past day with no OUT shows no hours (it carries the *No OUT* flag). Breaks are not deducted.
 
+**Employees → Attendance** is the whole-organisation view: Daily (as on Team Attendance), **Monthly register**,
+Centres & hours and Failed attempts. The register is every on-staff employee × every day of one month, coded
+P (on time, or present with nothing to judge against), LT (late), A (no punch), LV (leave), H (holiday), WO
+(weekly off), with per-person totals: present days (on time + late + present-no-timing), late, no punch,
+leave, and hours over days that have both an IN and an OUT. CSV export follows the department and search
+filters. Needs `EMP_ATTENDANCE` View; supervisors without the grant keep Team Attendance for their reports.
+
 The mode is automatic unless HR sets one on the profile. **Faculty** = teaches any scheduled class, or has a
 designation containing faculty/teacher/lecturer/professor/tutor. **Work from home** = work location
 "Remote". Everyone else is **fixed hours**. Day colours: green = on time; red = late IN, early OUT or a

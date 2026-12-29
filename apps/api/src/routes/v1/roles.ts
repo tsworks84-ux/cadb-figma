@@ -2,6 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate, requireRole } from "../../middleware/authenticate.js";
+import { requirePermission, ROLE_ADMIN_MODULES } from "../../utils/permissions.js";
+import type { JwtPayload } from "@cadb/types";
 
 const ROLES = ["SUPER_ADMIN", "HR_ADMIN", "DEPT_HEAD", "EMPLOYEE"] as const;
 const MODULES = [
@@ -12,9 +14,10 @@ const MODULES = [
   "STU_PROFILE", "STU_ADMISSION", "STU_ATTENDANCE", "STU_ASSIGNMENT", "STU_ASSESSMENT", "STU_TIMETABLE",
   // Administration — one module per tab, so the Super Admin can hand out a single
   // tab (e.g. Claim Types) without opening the rest of the section.
-  // Custom Roles and Roles & Permissions are deliberately NOT here: granting either
-  // would let the holder grant themselves everything, so they stay SUPER_ADMIN-only.
   "ADM_DEPARTMENTS", "ADM_DESIGNATIONS", "ADM_LEAVE_POLICIES", "ADM_WORK_LOCATIONS", "ADM_CLAIM_TYPES",
+  // Role management — the Custom Roles and Roles & Permissions tabs. Assignable to
+  // custom roles only; see ROLE_ADMIN_MODULES in utils/permissions.ts.
+  "ADM_CUSTOM_ROLES", "ADM_ROLES",
   // Org-wide record browsers reached from Employees → Leaves / Claims. Distinct from
   // EMP_LEAVES (one employee's records, on their profile) and from LEAVES / CLAIMS
   // (the self-service pages every employee gets).
@@ -204,6 +207,16 @@ for (const role of ROLES) {
   DEFAULT_PERMISSIONS[role].EMP_ATTENDANCE = { canView: on, canCreate: false, canEdit: on, canDelete: role === "SUPER_ADMIN", canApprove: false, canAppraise: false };
 }
 
+// Role management: Super Admin only by default (and always, implicitly). Built-in roles
+// keep a deny-all row that the PUT below refuses to change; custom roles are opened up
+// one box at a time from the matrix.
+for (const role of ROLES) {
+  for (const m of ROLE_ADMIN_MODULES) {
+    const sa = role === "SUPER_ADMIN";
+    DEFAULT_PERMISSIONS[role][m] = { canView: sa, canCreate: sa, canEdit: sa, canDelete: sa, canApprove: false, canAppraise: false };
+  }
+}
+
 /**
  * Adds rows for any (role, module) pair that has no row yet, so modules introduced
  * after a deployment appear in the matrix instead of silently reading as denied.
@@ -261,7 +274,7 @@ export async function roleRoutes(fastify: FastifyInstance) {
   });
 
   // GET all role permissions — seed defaults if none exist
-  fastify.get("/", async (_request, reply) => {
+  fastify.get("/", { preHandler: requirePermission("ADM_ROLES", "canView") }, async (_request, reply) => {
     const custom = await prisma.customRole.findMany({ select: { name: true } });
     await backfillMissingModules([...ROLES, ...custom.map((c) => c.name)]);
 
@@ -269,8 +282,9 @@ export async function roleRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true, data: rows });
   });
 
-  // PUT /:role/:module — update a single role+module permission set (SA only)
-  fastify.put("/:role/:module", { preHandler: requireRole("SUPER_ADMIN") }, async (request, reply) => {
+  // PUT /:role/:module — update a single role+module permission set
+  // (Super Admin, or a custom role granted Roles & Permissions → Edit)
+  fastify.put("/:role/:module", { preHandler: requirePermission("ADM_ROLES", "canEdit") }, async (request, reply) => {
     const { role, module } = request.params as { role: string; module: string };
 
     // Allow system roles + any custom role that exists in the DB
@@ -281,9 +295,16 @@ export async function roleRoutes(fastify: FastifyInstance) {
     }
     if (!MODULES.includes(module as any)) return reply.status(400).send({ success: false, error: "Invalid module" });
 
-    // SUPER_ADMIN always has all permissions — cannot be downgraded
+    // SUPER_ADMIN always has all permissions — cannot be downgraded, by anyone
     if (role === "SUPER_ADMIN") {
       return reply.status(403).send({ success: false, error: "Super Admin permissions cannot be modified", statusCode: 403 });
+    }
+
+    // Role management goes to custom roles only. A built-in role is held by whole
+    // groups (every employee, every department head), so one tick would hand the
+    // keys to all of them.
+    if (isSystemRole && (ROLE_ADMIN_MODULES as readonly string[]).includes(module)) {
+      return reply.status(400).send({ success: false, error: "Role management can only be granted to custom roles", statusCode: 400 });
     }
 
     const schema = z.object({
@@ -322,8 +343,9 @@ export async function roleRoutes(fastify: FastifyInstance) {
 
   // ── Custom Roles ─────────────────────────────────────────────────────────────
 
-  // GET /custom — list all custom roles with dept access
-  fastify.get("/custom", { preHandler: requireRole("SUPER_ADMIN") }, async (_request, reply) => {
+  // GET /custom — list all custom roles with dept access. Roles & Permissions needs
+  // the list too (one matrix panel per custom role), so either grant opens it.
+  fastify.get("/custom", { preHandler: requirePermission([...ROLE_ADMIN_MODULES], "canView") }, async (_request, reply) => {
     const roles = await prisma.customRole.findMany({
       orderBy: { createdAt: "asc" },
       include: {
@@ -334,7 +356,7 @@ export async function roleRoutes(fastify: FastifyInstance) {
   });
 
   // POST /custom — create a custom role + seed deny-all permissions + set dept access
-  fastify.post("/custom", { preHandler: requireRole("SUPER_ADMIN") }, async (request, reply) => {
+  fastify.post("/custom", { preHandler: requirePermission("ADM_CUSTOM_ROLES", "canCreate") }, async (request, reply) => {
     const schema = z.object({
       name:          z.string().min(2).max(50).regex(/^[A-Z0-9_]+$/, "Use uppercase letters, digits, underscores"),
       label:         z.string().min(2).max(80),
@@ -371,7 +393,7 @@ export async function roleRoutes(fastify: FastifyInstance) {
   });
 
   // PATCH /custom/:name — update label and/or department access
-  fastify.patch("/custom/:name", { preHandler: requireRole("SUPER_ADMIN") }, async (request, reply) => {
+  fastify.patch("/custom/:name", { preHandler: requirePermission("ADM_CUSTOM_ROLES", "canEdit") }, async (request, reply) => {
     const { name } = request.params as { name: string };
     const schema = z.object({
       label:         z.string().min(2).max(80).optional(),
@@ -406,8 +428,12 @@ export async function roleRoutes(fastify: FastifyInstance) {
   });
 
   // DELETE /custom/:name — delete custom role, its permissions, and dept access
-  fastify.delete("/custom/:name", { preHandler: requireRole("SUPER_ADMIN") }, async (request, reply) => {
+  fastify.delete("/custom/:name", { preHandler: requirePermission("ADM_CUSTOM_ROLES", "canDelete") }, async (request, reply) => {
     const { name } = request.params as { name: string };
+    // Deleting the role you are signed in with would strip your own access mid-session.
+    if ((request.user as JwtPayload).role === name) {
+      return reply.status(400).send({ success: false, error: "You can't delete the role you hold", statusCode: 400 });
+    }
     const existing = await prisma.customRole.findUnique({ where: { name } });
     if (!existing) return reply.status(404).send({ success: false, error: "Role not found" });
 

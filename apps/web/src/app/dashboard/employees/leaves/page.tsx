@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { usePermissionsState } from "@/hooks/usePermissions";
 import { ApproverLeaveBalance } from "@/components/leaves/ApproverLeaveBalance";
 import { useLopAssessment } from "@/components/leaves/useLopAssessment";
+import { FileLink } from "@/lib/files";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -210,14 +211,14 @@ function ReviewModal({ leave, canApprove, onClose }: {
           </div>
 
           {leave.documentUrl && (
-            <a
+            <FileLink
               href={`${API_BASE}${leave.documentUrl}`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-2 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
             >
               <FileText size={15} /> Supporting document
-            </a>
+            </FileLink>
           )}
 
           {leave.approver && (

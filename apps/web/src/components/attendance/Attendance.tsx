@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  AlertTriangle, ChevronLeft, ChevronRight, Clock, MapPin, MapPinned, Plus, Trash2, X,
+  AlertTriangle, ChevronLeft, ChevronRight, Clock, Download, MapPin, MapPinned, Plus, Trash2, X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { FIELD, SelectField } from "@/components/resources/shared";
@@ -452,12 +452,12 @@ type TeamRow = {
 };
 
 export function TeamAttendance({ authority }: { authority: AttendanceAuthority }) {
-  const [view, setView] = useState<"daily" | "centres" | "failures">("daily");
+  const [view, setView] = useState<"daily" | "register" | "centres" | "failures">("daily");
   return (
     <div className="space-y-4">
       {authority.canViewAll && (
         <div className="flex gap-1 overflow-x-auto rounded-lg border border-gray-200 bg-white p-1 sm:inline-flex">
-          {([["daily", "Daily"], ["centres", "Centres & hours"], ["failures", "Failed attempts"]] as const)
+          {([["daily", "Daily"], ["register", "Monthly register"], ["centres", "Centres & hours"], ["failures", "Failed attempts"]] as const)
             .filter(([id]) => id !== "centres" || authority.canManage)
             .map(([id, label]) => (
               <button key={id} onClick={() => setView(id)}
@@ -468,6 +468,7 @@ export function TeamAttendance({ authority }: { authority: AttendanceAuthority }
         </div>
       )}
       {view === "daily" && <DailyTeam />}
+      {view === "register" && authority.canViewAll && <AttendanceRegister />}
       {view === "centres" && <CentreSettings />}
       {view === "failures" && <FailureLog />}
     </div>
@@ -610,6 +611,246 @@ function DailyTeam() {
       )}
     </div>
   );
+}
+
+// ─── Monthly register (Employees → Attendance) ────────────────────────────────
+
+type RegisterDay = Pick<DayResult, "status" | "inAt" | "outAt" | "lateMinutes" | "earlyMinutes" | "flags">;
+type RegisterRow = {
+  employee: TeamRow["employee"];
+  days: RegisterDay[];
+};
+
+/** Two-letter cell codes; the colours come from STATUS_META so the register matches the calendar. */
+const REGISTER_CODE: Record<DayStatus, string> = {
+  ON_TIME: "P", LATE: "LT", NO_BASIS: "P", ABSENT: "A", ON_LEAVE: "LV", HOLIDAY: "H", WEEKLY_OFF: "WO", UPCOMING: "",
+};
+
+/** Header and body share one grid so the pinned totals line up column for column. */
+const TOTALS_GRID = "grid w-[17rem] grid-cols-[3rem_3rem_3rem_3rem_5rem] text-right";
+
+function minutesWorked(d: RegisterDay) {
+  if (!d.inAt || !d.outAt) return 0;
+  return Math.max(0, Math.round((new Date(d.outAt).getTime() - new Date(d.inAt).getTime()) / 60_000));
+}
+
+function fmtMinutes(mins: number) {
+  return mins ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : "—";
+}
+
+function registerTotals(days: RegisterDay[]) {
+  const t = { present: 0, late: 0, absent: 0, leave: 0, minutes: 0 };
+  for (const d of days) {
+    if (d.status === "ON_TIME" || d.status === "LATE" || d.status === "NO_BASIS") t.present++;
+    if (d.status === "LATE") t.late++;
+    if (d.status === "ABSENT") t.absent++;
+    if (d.status === "ON_LEAVE") t.leave++;
+    t.minutes += minutesWorked(d); // completed days only: a day with no OUT has no end
+  }
+  return t;
+}
+
+function cellTitle(date: string, d: RegisterDay) {
+  const parts = [fmtDay(date), STATUS_META[d.status].label];
+  if (d.inAt) parts.push(`${istTime(d.inAt)} – ${istTime(d.outAt)}`);
+  if (d.lateMinutes) parts.push(`late ${d.lateMinutes}m`);
+  if (d.earlyMinutes) parts.push(`left ${d.earlyMinutes}m early`);
+  if (d.flags.length) parts.push(d.flags.map((f) => FLAG_LABEL[f] ?? f).join(", "));
+  return parts.join(" · ");
+}
+
+function csvCell(v: string | number) {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * Everyone on staff × every day of one month, with per-person totals. Whole-organisation
+ * view: needs EMP_ATTENDANCE view (the API enforces it). Cells are plain spans rather than
+ * links: ~6,000 <Link>s would set off a prefetch storm, so only the name opens the profile.
+ */
+export function AttendanceRegister() {
+  const today = todayIST();
+  const [ym, setYm] = useState(today.slice(0, 7));
+  const [q, setQ] = useState("");
+  const [dept, setDept] = useState("");
+
+  const [y, m] = ym.split("-").map(Number);
+  const { data, isLoading, error } = useQuery<{ from: string; to: string; rows: RegisterRow[] }>({
+    queryKey: ["attendance-register", ym],
+    queryFn: () => api.get("/api/v1/attendance/register", { params: { month: ym } }).then((r) => r.data.data),
+    refetchInterval: ym === today.slice(0, 7) ? 5 * 60_000 : false,
+  });
+
+  const dates = useMemo(() => (data ? eachDate(data.from, data.to) : []), [data]);
+  const departments = useMemo(
+    () => [...new Set((data?.rows ?? []).map((r) => r.employee.department?.name).filter(Boolean) as string[])].sort(),
+    [data],
+  );
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (data?.rows ?? [])
+      .filter((r) => !dept || r.employee.department?.name === dept)
+      .filter((r) => !needle || `${r.employee.firstName} ${r.employee.lastName} ${r.employee.employeeCode}`.toLowerCase().includes(needle))
+      .map((r) => ({ ...r, totals: registerTotals(r.days) }));
+  }, [data, q, dept]);
+
+  const overall = useMemo(() => rows.reduce(
+    (a, r) => ({ present: a.present + r.totals.present, late: a.late + r.totals.late, absent: a.absent + r.totals.absent, leave: a.leave + r.totals.leave }),
+    { present: 0, late: 0, absent: 0, leave: 0 },
+  ), [rows]);
+
+  function move(n: number) {
+    setYm(new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7));
+  }
+
+  function exportCsv() {
+    const header = ["Employee", "Code", "Department", ...dates.map((d) => d.slice(8)), "Present", "Late", "Absent", "Leave", "Hours"];
+    const lines = rows.map((r) => [
+      `${r.employee.firstName} ${r.employee.lastName}`, r.employee.employeeCode, r.employee.department?.name ?? "",
+      ...r.days.map((d) => {
+        const code = REGISTER_CODE[d.status];
+        return d.inAt ? `${code} ${istTime(d.inAt)}-${istTime(d.outAt)}` : code;
+      }),
+      r.totals.present, r.totals.late, r.totals.absent, r.totals.leave, fmtMinutes(r.totals.minutes).replace("—", ""),
+    ]);
+    const csv = [header, ...lines].map((l) => l.map(csvCell).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `attendance-${ym}${dept ? `-${dept.replace(/\W+/g, "-")}` : ""}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if ((error as any)?.response?.status === 403) {
+    return <p className="rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-500">The monthly register needs view access on Attendance.</p>;
+  }
+
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white">
+      <div className="flex flex-col gap-3 border-b border-gray-100 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-2">
+          <button onClick={() => move(-1)} className="rounded-md border border-gray-200 p-1.5 hover:bg-gray-50" aria-label="Previous month"><ChevronLeft size={16} /></button>
+          <h3 className="min-w-[9rem] text-center text-sm font-semibold text-gray-900">{MONTHS[m - 1]} {y}</h3>
+          <button onClick={() => move(1)} disabled={ym >= today.slice(0, 7)} className="rounded-md border border-gray-200 p-1.5 hover:bg-gray-50 disabled:opacity-40" aria-label="Next month"><ChevronRight size={16} /></button>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SelectField value={dept} onChange={setDept} placeholder="All departments"
+            options={departments.map((d) => ({ value: d, label: d }))} className="sm:w-52" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or code" className={`${FIELD} sm:w-56`} />
+          <button onClick={exportCsv} disabled={!rows.length}
+            className="inline-flex items-center justify-center gap-2 rounded-md border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40">
+            <Download size={15} /> CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Legend + headline totals */}
+      <div className="flex flex-col gap-2 px-4 pt-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500">
+          {(["ON_TIME", "LATE", "NO_BASIS", "ABSENT", "ON_LEAVE", "HOLIDAY", "WEEKLY_OFF"] as DayStatus[]).map((s) => (
+            <span key={s} className="inline-flex items-center gap-1">
+              <span className={`inline-flex h-4 min-w-[1.25rem] items-center justify-center rounded border px-0.5 text-[9px] font-semibold ${STATUS_META[s].cell}`}>{REGISTER_CODE[s]}</span>
+              {STATUS_META[s].label}
+            </span>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500">
+          {rows.length} people · {overall.present} present-days · {overall.late} late · {overall.absent} no-punch · {overall.leave} on leave
+        </p>
+      </div>
+
+      {isLoading ? (
+        <div className="py-16 text-center text-sm text-gray-400">Loading…</div>
+      ) : rows.length === 0 ? (
+        <div className="py-16 text-center text-sm text-gray-400">Nobody matches.</div>
+      ) : (
+        <>
+          {/* Phones: one card per person, the month as a strip of squares */}
+          <ul className="mt-3 divide-y divide-gray-100 md:hidden">
+            {rows.map((r) => (
+              <li key={r.employee.id} className="p-4">
+                <Link href={`/dashboard/employees/${r.employee.id}?tab=attendance`} className="font-medium text-gray-900 hover:underline">
+                  {r.employee.firstName} {r.employee.lastName}
+                </Link>
+                <p className="text-xs text-gray-500">{r.employee.employeeCode}{r.employee.department ? ` · ${r.employee.department.name}` : ""}</p>
+                <p className="mt-1 text-xs text-gray-700">
+                  <span className="font-medium">{r.totals.present}</span> present · <span className={r.totals.late ? "font-medium text-red-700" : ""}>{r.totals.late} late</span> · {r.totals.absent} no punch · {r.totals.leave} leave · {fmtMinutes(r.totals.minutes)}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-0.5">
+                  {r.days.map((d, i) => (
+                    <span key={dates[i]} title={cellTitle(dates[i], d)} className={`h-3.5 w-3.5 rounded-sm border ${STATUS_META[d.status].cell}`} />
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop: the register grid, name column pinned */}
+          <div className="mt-3 hidden max-h-[70vh] overflow-auto md:block">
+            <table className="border-separate border-spacing-0 text-xs">
+              <thead className="sticky top-0 z-20 bg-white">
+                <tr className="text-gray-500">
+                  <th className="sticky left-0 z-30 min-w-[13rem] border-b border-gray-100 bg-white px-4 py-2 text-left font-medium uppercase">Employee</th>
+                  {dates.map((d) => {
+                    const wd = new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "narrow" });
+                    return (
+                      <th key={d} className={`border-b border-gray-100 px-0.5 py-1 text-center font-medium ${d === today ? "text-[#2C3E7C]" : ""}`}>
+                        <div className="text-[10px] font-normal">{wd}</div>
+                        <div className={d === today ? "rounded bg-[#2C3E7C] text-white" : ""}>{Number(d.slice(8))}</div>
+                      </th>
+                    );
+                  })}
+                  <th className="sticky right-0 z-30 border-b border-l border-gray-200 bg-white px-3 py-2 font-medium uppercase">
+                    <div className={TOTALS_GRID}>
+                      <span>Pres.</span><span>Late</span><span title="No punch">Abs.</span><span>Leave</span><span>Hours</span>
+                    </div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.employee.id} className="group">
+                    <td className="sticky left-0 z-10 border-b border-gray-50 bg-white px-4 py-1.5 group-hover:bg-gray-50">
+                      <Link href={`/dashboard/employees/${r.employee.id}?tab=attendance`} prefetch={false} className="block max-w-[13rem] truncate text-sm font-medium text-gray-900 hover:underline">
+                        {r.employee.firstName} {r.employee.lastName}
+                      </Link>
+                      <p className="max-w-[13rem] truncate text-[11px] text-gray-500">{r.employee.employeeCode}{r.employee.department ? ` · ${r.employee.department.name}` : ""}</p>
+                    </td>
+                    {r.days.map((d, i) => (
+                      <td key={dates[i]} className="border-b border-gray-50 px-0.5 py-1.5 group-hover:bg-gray-50">
+                        <span title={cellTitle(dates[i], d)}
+                          className={`flex h-6 w-7 items-center justify-center rounded border text-[10px] font-semibold ${STATUS_META[d.status].cell}`}>
+                          {REGISTER_CODE[d.status]}
+                        </span>
+                      </td>
+                    ))}
+                    <td className="sticky right-0 z-10 border-b border-l border-gray-100 border-l-gray-200 bg-white px-3 py-1.5 text-sm group-hover:bg-gray-50">
+                      <div className={TOTALS_GRID}>
+                        <span className="font-medium text-gray-900">{r.totals.present}</span>
+                        <span className={r.totals.late ? "font-medium text-red-700" : "text-gray-500"}>{r.totals.late}</span>
+                        <span className="text-gray-500">{r.totals.absent}</span>
+                        <span className="text-gray-500">{r.totals.leave}</span>
+                        <span className="whitespace-nowrap text-gray-700">{fmtMinutes(r.totals.minutes)}</span>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="px-4 py-3 text-[11px] text-gray-400">Hours count only days with both an IN and an OUT. Hover a cell for punch times.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function eachDate(from: string, to: string) {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = shiftDay(d, 1)) out.push(d);
+  return out;
 }
 
 // ─── Centres: geofence + default hours ────────────────────────────────────────

@@ -1486,7 +1486,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
         { key: "resolvedAt",     header: "Resolved On",     width: 13 },
         { key: "paidAt",         header: "Paid On",         width: 13 },
         { key: "approver",       header: "Processed By",    width: 22 },
-        { key: "rejectionNote",  header: "Rejection Note",  width: 35 },
+        { key: "rejectionNote",  header: "Approver Note",   width: 35 },
       ];
       ws.columns = COLS.map((c) => ({ key: c.key, width: c.width }));
 

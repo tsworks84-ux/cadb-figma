@@ -17,12 +17,13 @@ import {
 } from "lucide-react";
 import { AttendanceMonth, useAttendanceAuthority } from "@/components/attendance/Attendance";
 import { useAuthStore } from "@/store/auth";
-import { usePermissions } from "@/hooks/usePermissions";
+import { usePermissions, type ModulePerms } from "@/hooks/usePermissions";
 import { firstAcademicsHref } from "@/lib/academicsAccess";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { FileLink, useFileObjectUrl } from "@/lib/files";
 
 const FACULTY_CATEGORIES = [
   { value: "JEE_MAIN", label: "JEE Main" },
@@ -52,7 +53,7 @@ async function uploadErrorMessage(res: Response, fallback = "Upload failed"): Pr
 
 const PROFILE_TABS = [
   { id: "personal",  label: "Personal",   icon: User        },
-  { id: "documents", label: "Documents",  icon: FileText    },
+  { id: "documents", label: "Documents",  icon: FileText,   module: "EMP_DOCUMENTS" },
   { id: "position",  label: "Position",   icon: Briefcase   },
   { id: "salary",    label: "Salary",     icon: Wallet,     module: "EMP_SALARY"  },
   { id: "leaves",    label: "Leaves",     icon: CalendarOff, module: "EMP_LEAVES" },
@@ -1034,7 +1035,8 @@ function DocumentCard({
   }
 
   const isImage = existing?.mimeType?.startsWith("image/");
-  const previewUrl = existing ? `${API_BASE}${existing.fileUrl}` : null;
+  // Fetched with the viewer's login — /uploads is no longer public.
+  const { src: thumbSrc } = useFileObjectUrl(isImage ? existing?.fileUrl : null);
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -1042,14 +1044,14 @@ function DocumentCard({
         <span className="text-sm font-semibold text-gray-800">{label}</span>
         {existing && (
           <div className="flex items-center gap-1.5">
-            <a
-              href={previewUrl!}
+            <FileLink
+              href={existing.fileUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
             >
               <Eye className="h-3.5 w-3.5" /> View
-            </a>
+            </FileLink>
             {canWrite && (
               <button
                 onClick={() => deleteMutation.mutate()}
@@ -1066,11 +1068,9 @@ function DocumentCard({
       <div className="p-4">
         {existing ? (
           isImage ? (
-            <img
-              src={previewUrl!}
-              alt={label}
-              className="w-full h-32 object-cover rounded-lg border border-gray-100"
-            />
+            thumbSrc
+              ? <img src={thumbSrc} alt={label} className="w-full h-32 object-cover rounded-lg border border-gray-100" />
+              : <div className="w-full h-32 rounded-lg border border-gray-100 bg-gray-50 animate-pulse" />
           ) : (
             <div className="flex items-center gap-3 p-3 rounded-lg bg-blue-50 border border-blue-100">
               <FileText className="h-8 w-8 text-blue-400 shrink-0" />
@@ -1189,10 +1189,10 @@ function OtherDocumentsSection({ employeeId, docs, canWrite = false }: { employe
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <a href={`${API_BASE}${d.fileUrl}`} target="_blank" rel="noopener noreferrer"
+              <FileLink href={`${API_BASE}${d.fileUrl}`} target="_blank" rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline">
                 <Eye className="h-3.5 w-3.5" /> View
-              </a>
+              </FileLink>
               {canWrite && (
                 <button
                   onClick={() => deleteMutation.mutate(d.id)}
@@ -2997,10 +2997,10 @@ function MonthlySalarySlip({ employeeId, salaryConfig }: { employeeId: string; s
 // ─── Policies tab: PDF Viewer Modal ──────────────────────────────────────────
 
 function EmpPdfViewerModal({ policy, onClose }: { policy: any; onClose: () => void }) {
-  const src = policy.fileUrl?.startsWith("http")
-    ? policy.fileUrl
-    : `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}${policy.fileUrl}`;
-  const [loadError, setLoadError] = useState(false);
+  // Loaded with the viewer's login — /uploads is no longer public.
+  const { src, error: fetchError } = useFileObjectUrl(policy.fileUrl);
+  const [frameError, setLoadError] = useState(false);
+  const loadError = fetchError || frameError;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/70" onClick={onClose}>
@@ -3014,15 +3014,15 @@ function EmpPdfViewerModal({ policy, onClose }: { policy: any; onClose: () => vo
           </span>
           <span className="font-semibold text-gray-900 text-sm flex-1 truncate">{policy.title}</span>
           <span className="text-xs text-gray-400 shrink-0">v{policy.version}</span>
-          <a
-            href={src}
+          <FileLink
+            href={policy.fileUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="ml-2 rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-blue-600 hover:bg-blue-50 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             Open in new tab ↗
-          </a>
+          </FileLink>
           <button
             onClick={onClose}
             className="rounded-full p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700 transition-colors"
@@ -3034,23 +3034,23 @@ function EmpPdfViewerModal({ policy, onClose }: { policy: any; onClose: () => vo
           <div className="flex flex-col items-center justify-center flex-1 gap-4 text-gray-500">
             <FileText className="h-12 w-12 text-gray-300" />
             <p className="text-sm">Could not load PDF preview.</p>
-            <a
-              href={src}
+            <FileLink
+              href={policy.fileUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90"
               style={{ backgroundColor: "#2C3E7C" }}
             >
               Open PDF directly ↗
-            </a>
+            </FileLink>
           </div>
         ) : (
-          <iframe
+          src ? <iframe
             src={src}
             title={policy.title}
             className="flex-1 w-full border-0"
             onError={() => setLoadError(true)}
-          />
+          /> : <div className="flex flex-1 items-center justify-center text-sm text-gray-400">Loading…</div>
         )}
       </div>
     </div>
@@ -3749,7 +3749,13 @@ export default function EmployeeDetailPage() {
 
   // Employee self-view: only Personal, Documents, Position, Salary
   const SELF_VIEW_TABS = new Set(["personal", "documents", "position", "salary"]);
+  // Someone else's documents / bank details follow the matrix for every role but
+  // Super Admin (always) and EMPLOYEE (never — its EMP_* rows mean "my own"). The API
+  // applies the same rule, plus department reach, in utils/employeeAccess.ts.
+  const recordCan = (mod: string, action: keyof ModulePerms) =>
+    isSelfView || (currentUser?.role !== "EMPLOYEE" && (permissions[mod]?.[action] ?? false));
   const visibleTabs = PROFILE_TABS.filter((tab) => {
+    if (tab.id === "documents") return recordCan("EMP_DOCUMENTS", "canView");
     // Academics tab: only admins viewing another person's profile (self-view teachers use sidebar link)
     if (tab.id === "academics") return isAdmin && !isSelfView;
     // Attendance: own profile always; otherwise the matrix grant or the reporting
@@ -3884,13 +3890,14 @@ export default function EmployeeDetailPage() {
   const { data: bankDetails } = useQuery({
     queryKey: ["bank-details", id],
     queryFn: () => api.get(`/api/v1/employees/${id}/bank-details`).then((r) => r.data.data),
-    enabled: activeTab === "salary",
+    enabled: activeTab === "salary" && recordCan("EMP_BANK", "canView"),
   });
 
   const { data: salaryConfig } = useQuery({
     queryKey: ["salary-config", id],
     queryFn: () => api.get(`/api/v1/employees/${id}/salary-config`).then((r) => r.data.data),
-    enabled: activeTab === "salary" || activeTab === "leaves",
+    // The Leaves tab borrows it for LoP amounts; without Salary → View those just stay blank.
+    enabled: (activeTab === "salary" || activeTab === "leaves") && recordCan("EMP_SALARY", "canView"),
   });
 
   const { data: bonusPlans } = useQuery({
@@ -4644,7 +4651,7 @@ export default function EmployeeDetailPage() {
               <p className="text-xs text-gray-400 mb-4">Upload official documents for identity verification and records. Accepted: JPG, PNG, PDF (max 5 MB each).</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {KYC_DOC_TYPES.map((docType) => (
-                  <DocumentCard key={docType} docType={docType} employeeId={id} existing={docByType[docType] ?? null} canWrite={adminCanCreate("EMP_DOCUMENTS") || adminCanDelete("EMP_DOCUMENTS") || isSelfView} />
+                  <DocumentCard key={docType} docType={docType} employeeId={id} existing={docByType[docType] ?? null} canWrite={recordCan("EMP_DOCUMENTS", "canCreate") || recordCan("EMP_DOCUMENTS", "canDelete")} />
                 ))}
               </div>
             </div>
@@ -4658,7 +4665,7 @@ export default function EmployeeDetailPage() {
                   <GraduationCap className="h-4 w-4" style={{ color: "#2C3E7C" }} />
                   Academic Qualifications
                 </h2>
-                {(adminCanCreate("EMP_PROFILE") || isSelfView) && (
+                {recordCan("EMP_DOCUMENTS", "canCreate") && (
                   <button
                     onClick={() => setShowAddQual(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white"
@@ -4693,14 +4700,14 @@ export default function EmployeeDetailPage() {
                               <p className="text-sm text-gray-600">{q.institution}</p>
                               <p className="text-xs text-gray-400">{q.boardUniversity}</p>
                               {q.documentUrl && (
-                                <a
+                                <FileLink
                                   href={`${apiBase}${q.documentUrl}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-1"
                                 >
                                   <Eye className="h-3 w-3" /> View Certificate
-                                </a>
+                                </FileLink>
                               )}
                             </div>
                             <div className="flex items-start gap-3 shrink-0">
@@ -4709,7 +4716,7 @@ export default function EmployeeDetailPage() {
                                 {q.percentage != null && <p className="text-xs text-gray-500">{q.percentage}%</p>}
                                 {q.cgpa != null && <p className="text-xs text-gray-500">CGPA {q.cgpa}</p>}
                               </div>
-                              {(adminCanDelete("EMP_PROFILE") || isSelfView) && (
+                              {recordCan("EMP_DOCUMENTS", "canDelete") && (
                                 <button onClick={() => deleteQualMutation.mutate(q.id)} disabled={deleteQualMutation.isPending} className="text-gray-300 hover:text-red-500 transition-colors disabled:opacity-50 mt-0.5">
                                   <Trash2 className="h-4 w-4" />
                                 </button>
@@ -4734,7 +4741,7 @@ export default function EmployeeDetailPage() {
                   <Award className="h-4 w-4" style={{ color: "#2C3E7C" }} />
                   Professional Certifications
                 </h2>
-                {(adminCanCreate("EMP_PROFILE") || isSelfView) && (
+                {recordCan("EMP_DOCUMENTS", "canCreate") && (
                   <button
                     onClick={() => setShowAddCert(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white"
@@ -4761,7 +4768,7 @@ export default function EmployeeDetailPage() {
                           {c.expiryDate && <p className="mt-0.5">Expires: {formatDate(c.expiryDate)}</p>}
                           {c.isVerified && <span className="inline-flex mt-1 items-center gap-1 text-green-600 font-medium">✓ Verified</span>}
                         </div>
-                        {(adminCanDelete("EMP_PROFILE") || isSelfView) && (
+                        {recordCan("EMP_DOCUMENTS", "canDelete") && (
                           <button onClick={() => deleteCertMutation.mutate(c.id)} disabled={deleteCertMutation.isPending} className="text-gray-300 hover:text-red-500 transition-colors disabled:opacity-50 mt-0.5">
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -5045,11 +5052,14 @@ export default function EmployeeDetailPage() {
                 canAppraise={isAdmin || currentUser?.role === "DEPT_HEAD"}
               />
 
-              {/* Monthly Payout */}
-              <MonthlySalarySlip employeeId={id} salaryConfig={salaryConfig} />
+              {/* Monthly Payout — its own matrix row (EMP_PAYOUT) */}
+              {recordCan("EMP_PAYOUT", "canView") && (
+                <MonthlySalarySlip employeeId={id} salaryConfig={salaryConfig} />
+              )}
             </div>
 
-            {/* Bank details sidebar — 1/3 width */}
+            {/* Bank details sidebar — 1/3 width. Hidden without Bank Details → View. */}
+            {recordCan("EMP_BANK", "canView") && (
             <div className="space-y-4">
               <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
                 {/* Sidebar header */}
@@ -5058,7 +5068,7 @@ export default function EmployeeDetailPage() {
                     <CreditCard className="h-4 w-4 text-gray-400" />
                     <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Bank Account Details</p>
                   </div>
-                  {(adminCanCreate("EMP_BANK") || isSelfView) && (
+                  {(recordCan("EMP_BANK", "canCreate")) && (
                     <button
                       onClick={() => setShowAddBank(true)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
@@ -5085,12 +5095,12 @@ export default function EmployeeDetailPage() {
                             )}
                           </div>
                           <div className="flex items-center gap-1.5">
-                            {(adminCanEdit("EMP_BANK") || isSelfView) && (
+                            {(recordCan("EMP_BANK", "canEdit")) && (
                               <button onClick={() => setEditingBank(b)} className="p-1 text-gray-300 hover:text-blue-500 rounded transition-colors" title="Edit">
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
-                            {(adminCanDelete("EMP_BANK") || isSelfView) && (
+                            {(recordCan("EMP_BANK", "canDelete")) && (
                               <button onClick={() => deleteBankMutation.mutate(b.id)} disabled={deleteBankMutation.isPending} className="p-1 text-gray-300 hover:text-red-500 rounded transition-colors disabled:opacity-50">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -5110,7 +5120,7 @@ export default function EmployeeDetailPage() {
                           </div>
                         ))}
                         {/* Edit button */}
-                        {(adminCanEdit("EMP_BANK") || isSelfView) && (
+                        {(recordCan("EMP_BANK", "canEdit")) && (
                           <button
                             onClick={() => setEditingBank(b)}
                             className="mt-2 w-full py-2 rounded-lg text-sm font-medium text-white flex items-center justify-center gap-2"
@@ -5125,6 +5135,7 @@ export default function EmployeeDetailPage() {
                 )}
               </div>
             </div>
+            )}
           </div>
         )}
 

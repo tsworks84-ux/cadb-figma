@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "@cadb/db";
 import { authenticate } from "../../middleware/authenticate.js";
 import type { JwtPayload } from "@cadb/types";
+import { assertEmployeeRecord } from "../../utils/employeeAccess.js";
 import { createWriteStream, mkdirSync, unlinkSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -40,10 +41,9 @@ export async function documentRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId } = request.params as { employeeId: string };
 
-    // Employees can only upload to their own profile
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    // Own profile always; anyone else's needs Documents → Create and reach over them.
+    // (Uploading over a singleton type replaces the old file, which Create covers.)
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_DOCUMENTS", "canCreate", reply)) return;
 
     const data = await request.file();
     if (!data) {
@@ -118,9 +118,9 @@ export async function documentRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId } = request.params as { employeeId: string };
 
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    // Used to stop only the EMPLOYEE role, so any custom role (and every Dept Head,
+    // for anyone) could read documents with the Documents box unticked.
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_DOCUMENTS", "canView", reply)) return;
 
     const data = await prisma.employeeDocument.findMany({
       where: { employeeId },
@@ -134,9 +134,7 @@ export async function documentRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId, docId } = request.params as { employeeId: string; docId: string };
 
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_DOCUMENTS", "canDelete", reply)) return;
 
     const doc = await prisma.employeeDocument.findFirst({ where: { id: docId, employeeId } });
     if (!doc) return reply.status(404).send({ success: false, error: "Document not found", statusCode: 404 });

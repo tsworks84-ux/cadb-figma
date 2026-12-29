@@ -188,6 +188,38 @@ export async function attendanceRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true, data: { date, rows, summary } });
   });
 
+  // ── Monthly register: every on-staff employee × every day of one month ─────
+  // Backs Employees → Attendance. Whole-organisation view, so it needs the module
+  // grant outright; supervisors keep using /team for their reports.
+  fastify.get("/register", { preHandler: [requirePermission("EMP_ATTENDANCE", "canView")] }, async (request, reply) => {
+    const q = request.query as { month?: string };
+    const month = q.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(q.month) ? q.month : istDay(new Date()).slice(0, 7);
+    const [y, m] = month.split("-").map(Number);
+    const from = `${month}-01`;
+    const to = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+
+    const employees = await prisma.employee.findMany({
+      where: { deletedAt: null, status: { notIn: [...LEFT_STATUSES] } },
+      select: {
+        id: true, firstName: true, lastName: true, employeeCode: true,
+        department: { select: { id: true, name: true } },
+        designation: { select: { title: true } },
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+    const days = await computeAttendance(employees.map((e) => e.id), from, to);
+
+    // Only what a register cell needs: ~200 people × 31 days adds up.
+    const rows = employees.map((e) => ({
+      employee: e,
+      days: (days.get(e.id) ?? []).map((d) => ({
+        status: d.status, inAt: d.inAt, outAt: d.outAt,
+        lateMinutes: d.lateMinutes, earlyMinutes: d.earlyMinutes, flags: d.flags,
+      })),
+    }));
+    return reply.send({ success: true, data: { month, from, to, rows } });
+  });
+
   // ── Per-employee settings ──────────────────────────────────────────────────
   fastify.patch("/employee/:id/settings", { preHandler: [requirePermission("EMP_ATTENDANCE", "canEdit")] }, async (request, reply) => {
     const { id } = request.params as { id: string };

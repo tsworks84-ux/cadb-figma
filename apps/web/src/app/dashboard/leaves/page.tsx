@@ -9,6 +9,7 @@ import { ApproverLeaveBalance } from "@/components/leaves/ApproverLeaveBalance";
 import { useLopAssessment } from "@/components/leaves/useLopAssessment";
 import { AttendanceMonth, TeamAttendance, useAttendanceAuthority } from "@/components/attendance/Attendance";
 import { CalendarDays, Plus, Paperclip, XCircle, ChevronRight, ChevronDown, Clock, AlertTriangle, X, FileText, CheckCircle2, Users, Trash2, Heart, Calendar, CalendarOff, Info, Search } from "lucide-react";
+import { FileLink } from "@/lib/files";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -665,10 +666,10 @@ function ReviewLeaveModal({
           </div>
 
           {leave.documentUrl && (
-            <a href={`${API_BASE}${leave.documentUrl}`} target="_blank" rel="noopener noreferrer"
+            <FileLink href={`${API_BASE}${leave.documentUrl}`} target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700 hover:bg-blue-100 transition-colors">
               <FileText size={16} /> View attached document
-            </a>
+            </FileLink>
           )}
 
           {/* Decision buttons */}
@@ -1971,7 +1972,7 @@ function LeaveDetailModal({ leave, onClose, onCancel }: {
 
           {/* Document */}
           {leave.documentUrl && (
-            <a
+            <FileLink
               href={`${API_BASE}${leave.documentUrl}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -1979,7 +1980,7 @@ function LeaveDetailModal({ leave, onClose, onCancel }: {
             >
               <FileText className="h-4 w-4 shrink-0" />
               View attached document
-            </a>
+            </FileLink>
           )}
         </div>
 

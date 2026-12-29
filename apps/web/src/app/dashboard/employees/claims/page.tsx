@@ -11,6 +11,7 @@ import {
 import { api } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import { usePermissionsState } from "@/hooks/usePermissions";
+import { FileLink } from "@/lib/files";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -214,7 +215,7 @@ function ReviewModal({ claim, canApprove, onClose }: {
               <ul className="mt-2 space-y-1.5">
                 {claim.receipts.map((r) => (
                   <li key={r.id}>
-                    <a
+                    <FileLink
                       href={`${API_BASE}${r.fileUrl}`}
                       target="_blank"
                       rel="noreferrer"
@@ -225,7 +226,7 @@ function ReviewModal({ claim, canApprove, onClose }: {
                         <span className="truncate">{r.fileName}</span>
                       </span>
                       <span className="shrink-0 text-xs text-gray-500">{formatCurrency(r.amount)}</span>
-                    </a>
+                    </FileLink>
                   </li>
                 ))}
               </ul>
@@ -240,12 +241,18 @@ function ReviewModal({ claim, canApprove, onClose }: {
               {claim.paidAt && ` · paid ${fmt(claim.paidAt)}`}
             </p>
           )}
-          {claim.rejectionNote && (
+          {/* rejectionNote doubles as the approver's optional note on an approval */}
+          {claim.rejectionNote && (claim.status === "REJECTED" ? (
             <div className="rounded-md bg-red-50 px-3 py-2">
               <p className="text-xs font-medium text-red-700">Rejection note</p>
               <p className="mt-0.5 text-sm text-red-600">{claim.rejectionNote}</p>
             </div>
-          )}
+          ) : (
+            <div className="rounded-md bg-green-50 px-3 py-2">
+              <p className="text-xs font-medium text-green-800">Approver&apos;s note</p>
+              <p className="mt-0.5 text-sm text-green-700">{claim.rejectionNote}</p>
+            </div>
+          ))}
           {claim.cancelReason && (
             <div className="rounded-md bg-amber-50 px-3 py-2">
               <p className="text-xs font-medium text-amber-700">Cancellation reason</p>
