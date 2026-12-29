@@ -38,12 +38,13 @@ permissions are read — so a new module needs its defaults written there.
 
 | Group | Modules | Notes |
 |---|---|---|
-| Employee records | `EMP_PROFILE`, `EMP_DOCUMENTS`, `EMP_SALARY`, `EMP_BANK`, `EMP_LEAVES`, `EMP_PAYOUT` | One employee's data on their profile tabs |
+| Employee records | `EMP_PROFILE`, `EMP_DOCUMENTS`, `EMP_SALARY`, `EMP_BANK`, `EMP_LEAVES`, `EMP_PAYOUT` | One employee's data on their profile tabs. `EMP_DOCUMENTS` (documents, qualifications, certifications) and `EMP_BANK` are enforced by the API through `utils/employeeAccess.ts`: own record always; someone else's needs the matrix action **and** reach (HR: everyone; Dept Head: departments they head; custom role: its department list). For `EMPLOYEE` these rows mean "my own" and never extend to others |
 | Org-wide records | `EMP_ALL_LEAVES`, `EMP_ALL_CLAIMS` | Employees → Leaves / Claims browsers. View = list; Approve = decide |
 | Self-service | `LEAVES`, `CLAIMS`, `POLICIES`, `TRAINING` | Pages every employee uses |
 | MIS reports | `MIS_EMP_DIRECTORY`, `MIS_SALARY_STRUCT`, `MIS_SALARY_DISB`, `MIS_LEAVE_RECORDS`, `MIS_HOLIDAYS`, `MIS_CLAIMS` | One card each; the matrix is the **only** control (no role bypass) |
 | Academics | `ACA_OVERVIEW`, `ACA_BATCH`, `ACA_SUBJECT`, `ACA_SETTINGS`, `STU_PROFILE`, `STU_ADMISSION`, `STU_ATTENDANCE`, `STU_ASSIGNMENT`, `STU_ASSESSMENT`, `STU_TIMETABLE` | Every role except Super Admin — **HR included** — goes through the matrix |
 | Administration | `ADM_DEPARTMENTS`, `ADM_DESIGNATIONS`, `ADM_LEAVE_POLICIES`, `ADM_WORK_LOCATIONS`, `ADM_CLAIM_TYPES` | One per tab, so a single tab can be delegated |
+| Role management | `ADM_CUSTOM_ROLES`, `ADM_ROLES` | Custom Roles tab (Create / Edit / Delete a role) and Roles & Permissions (View / Edit the matrix). **Custom roles only** — the API refuses them for HR / Dept Head / Employee, and the matrix's bulk "select all" toggles skip both rows. A holder of `ADM_ROLES` → Edit can grant their own role anything, so treat it as near-Super-Admin. What stays out of reach: the Super Admin row, giving or removing the `SUPER_ADMIN` role (profile edit and New Employee both require a Super Admin), Reset to Defaults, and deleting the role you hold |
 | Exams | `EXAMS` | View = exam board, all exams, settings read-only; Edit = set up exams and reassign (Executive level). Controller powers and editing exam settings are never granted by the matrix. Subject heads and exam types/timings are editable by Super Admin, exam-team Controllers, and anyone named Controller on any exam; the exam team itself is Super Admin only. Per-person read-only access = Exam team role `VIEWER` |
 | Resources | `RESOURCES` | View = open library; Create = add own; Edit/Delete/Approve(Hide) = moderate others' |
 | Vendors | `VENDORS`, `VENDOR_PAYMENTS` | `VENDORS`: View = registry; Create = register (and fix own until approved); Edit = any vendor's details/documents; Approve = approve onboarding, (de)activate; Delete = vendor with no payments. `VENDOR_PAYMENTS`: Create = raise requests (always see own); **Approve = the approving authority**; **Edit = Accounts, records payments**; View = all requests; Delete = void a payment entry. Defaults: Super Admin only — nobody else gains access on deploy. Full bank account numbers only for Vendors Edit/Approve or Payments Edit/Approve. Rules in `BUSINESS_RULES.md` §8 |
@@ -54,9 +55,8 @@ academics helpers. The web reads the caller's grants from `GET /api/v1/roles/my-
 (`hooks/usePermissions.ts`; Super Admin short-circuits to allow-all and skips the call).
 
 ### Things that are deliberately *not* in the matrix (Super Admin only)
-Custom Roles and Roles & Permissions tabs (granting them would let the holder grant themselves
-everything), Administration → Notifications channel toggles, Revenue, Student Feedback, the unfiltered
-Academics view.
+Administration → Notifications channel toggles, Reset to Defaults on the permission matrix, assigning
+the `SUPER_ADMIN` role, Revenue, Student Feedback, the unfiltered Academics view.
 
 ### Super Admin + HR only, also deliberately outside the matrix
 Force-cancel and permanent delete of leaves/claims, and the Deletion Log (`/api/v1/audit-logs`) that

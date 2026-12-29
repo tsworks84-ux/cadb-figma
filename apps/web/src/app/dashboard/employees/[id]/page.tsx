@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { AttendanceMonth, useAttendanceAuthority } from "@/components/attendance/Attendance";
 import { useAuthStore } from "@/store/auth";
-import { usePermissions } from "@/hooks/usePermissions";
+import { usePermissions, type ModulePerms } from "@/hooks/usePermissions";
 import { firstAcademicsHref } from "@/lib/academicsAccess";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
@@ -52,7 +52,7 @@ async function uploadErrorMessage(res: Response, fallback = "Upload failed"): Pr
 
 const PROFILE_TABS = [
   { id: "personal",  label: "Personal",   icon: User        },
-  { id: "documents", label: "Documents",  icon: FileText    },
+  { id: "documents", label: "Documents",  icon: FileText,   module: "EMP_DOCUMENTS" },
   { id: "position",  label: "Position",   icon: Briefcase   },
   { id: "salary",    label: "Salary",     icon: Wallet,     module: "EMP_SALARY"  },
   { id: "leaves",    label: "Leaves",     icon: CalendarOff, module: "EMP_LEAVES" },
@@ -3749,7 +3749,13 @@ export default function EmployeeDetailPage() {
 
   // Employee self-view: only Personal, Documents, Position, Salary
   const SELF_VIEW_TABS = new Set(["personal", "documents", "position", "salary"]);
+  // Someone else's documents / bank details follow the matrix for every role but
+  // Super Admin (always) and EMPLOYEE (never — its EMP_* rows mean "my own"). The API
+  // applies the same rule, plus department reach, in utils/employeeAccess.ts.
+  const recordCan = (mod: string, action: keyof ModulePerms) =>
+    isSelfView || (currentUser?.role !== "EMPLOYEE" && (permissions[mod]?.[action] ?? false));
   const visibleTabs = PROFILE_TABS.filter((tab) => {
+    if (tab.id === "documents") return recordCan("EMP_DOCUMENTS", "canView");
     // Academics tab: only admins viewing another person's profile (self-view teachers use sidebar link)
     if (tab.id === "academics") return isAdmin && !isSelfView;
     // Attendance: own profile always; otherwise the matrix grant or the reporting
@@ -3884,7 +3890,7 @@ export default function EmployeeDetailPage() {
   const { data: bankDetails } = useQuery({
     queryKey: ["bank-details", id],
     queryFn: () => api.get(`/api/v1/employees/${id}/bank-details`).then((r) => r.data.data),
-    enabled: activeTab === "salary",
+    enabled: activeTab === "salary" && recordCan("EMP_BANK", "canView"),
   });
 
   const { data: salaryConfig } = useQuery({
@@ -4644,7 +4650,7 @@ export default function EmployeeDetailPage() {
               <p className="text-xs text-gray-400 mb-4">Upload official documents for identity verification and records. Accepted: JPG, PNG, PDF (max 5 MB each).</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {KYC_DOC_TYPES.map((docType) => (
-                  <DocumentCard key={docType} docType={docType} employeeId={id} existing={docByType[docType] ?? null} canWrite={adminCanCreate("EMP_DOCUMENTS") || adminCanDelete("EMP_DOCUMENTS") || isSelfView} />
+                  <DocumentCard key={docType} docType={docType} employeeId={id} existing={docByType[docType] ?? null} canWrite={recordCan("EMP_DOCUMENTS", "canCreate") || recordCan("EMP_DOCUMENTS", "canDelete")} />
                 ))}
               </div>
             </div>
@@ -4658,7 +4664,7 @@ export default function EmployeeDetailPage() {
                   <GraduationCap className="h-4 w-4" style={{ color: "#2C3E7C" }} />
                   Academic Qualifications
                 </h2>
-                {(adminCanCreate("EMP_PROFILE") || isSelfView) && (
+                {recordCan("EMP_DOCUMENTS", "canCreate") && (
                   <button
                     onClick={() => setShowAddQual(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white"
@@ -4709,7 +4715,7 @@ export default function EmployeeDetailPage() {
                                 {q.percentage != null && <p className="text-xs text-gray-500">{q.percentage}%</p>}
                                 {q.cgpa != null && <p className="text-xs text-gray-500">CGPA {q.cgpa}</p>}
                               </div>
-                              {(adminCanDelete("EMP_PROFILE") || isSelfView) && (
+                              {recordCan("EMP_DOCUMENTS", "canDelete") && (
                                 <button onClick={() => deleteQualMutation.mutate(q.id)} disabled={deleteQualMutation.isPending} className="text-gray-300 hover:text-red-500 transition-colors disabled:opacity-50 mt-0.5">
                                   <Trash2 className="h-4 w-4" />
                                 </button>
@@ -4734,7 +4740,7 @@ export default function EmployeeDetailPage() {
                   <Award className="h-4 w-4" style={{ color: "#2C3E7C" }} />
                   Professional Certifications
                 </h2>
-                {(adminCanCreate("EMP_PROFILE") || isSelfView) && (
+                {recordCan("EMP_DOCUMENTS", "canCreate") && (
                   <button
                     onClick={() => setShowAddCert(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white"
@@ -4761,7 +4767,7 @@ export default function EmployeeDetailPage() {
                           {c.expiryDate && <p className="mt-0.5">Expires: {formatDate(c.expiryDate)}</p>}
                           {c.isVerified && <span className="inline-flex mt-1 items-center gap-1 text-green-600 font-medium">✓ Verified</span>}
                         </div>
-                        {(adminCanDelete("EMP_PROFILE") || isSelfView) && (
+                        {recordCan("EMP_DOCUMENTS", "canDelete") && (
                           <button onClick={() => deleteCertMutation.mutate(c.id)} disabled={deleteCertMutation.isPending} className="text-gray-300 hover:text-red-500 transition-colors disabled:opacity-50 mt-0.5">
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -5049,7 +5055,8 @@ export default function EmployeeDetailPage() {
               <MonthlySalarySlip employeeId={id} salaryConfig={salaryConfig} />
             </div>
 
-            {/* Bank details sidebar — 1/3 width */}
+            {/* Bank details sidebar — 1/3 width. Hidden without Bank Details → View. */}
+            {recordCan("EMP_BANK", "canView") && (
             <div className="space-y-4">
               <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
                 {/* Sidebar header */}
@@ -5058,7 +5065,7 @@ export default function EmployeeDetailPage() {
                     <CreditCard className="h-4 w-4 text-gray-400" />
                     <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Bank Account Details</p>
                   </div>
-                  {(adminCanCreate("EMP_BANK") || isSelfView) && (
+                  {(recordCan("EMP_BANK", "canCreate")) && (
                     <button
                       onClick={() => setShowAddBank(true)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
@@ -5085,12 +5092,12 @@ export default function EmployeeDetailPage() {
                             )}
                           </div>
                           <div className="flex items-center gap-1.5">
-                            {(adminCanEdit("EMP_BANK") || isSelfView) && (
+                            {(recordCan("EMP_BANK", "canEdit")) && (
                               <button onClick={() => setEditingBank(b)} className="p-1 text-gray-300 hover:text-blue-500 rounded transition-colors" title="Edit">
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
-                            {(adminCanDelete("EMP_BANK") || isSelfView) && (
+                            {(recordCan("EMP_BANK", "canDelete")) && (
                               <button onClick={() => deleteBankMutation.mutate(b.id)} disabled={deleteBankMutation.isPending} className="p-1 text-gray-300 hover:text-red-500 rounded transition-colors disabled:opacity-50">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -5110,7 +5117,7 @@ export default function EmployeeDetailPage() {
                           </div>
                         ))}
                         {/* Edit button */}
-                        {(adminCanEdit("EMP_BANK") || isSelfView) && (
+                        {(recordCan("EMP_BANK", "canEdit")) && (
                           <button
                             onClick={() => setEditingBank(b)}
                             className="mt-2 w-full py-2 rounded-lg text-sm font-medium text-white flex items-center justify-center gap-2"
@@ -5125,6 +5132,7 @@ export default function EmployeeDetailPage() {
                 )}
               </div>
             </div>
+            )}
           </div>
         )}
 

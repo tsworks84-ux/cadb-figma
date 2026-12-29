@@ -16,13 +16,14 @@ export type PermMap = Record<string, ModulePerms>;
 /**
  * One module per Administration tab, so the Super Admin can hand out a single tab.
  *
- * Custom Roles and Roles & Permissions are absent on purpose: whoever can edit the
- * permission matrix can grant themselves everything else, so those two tabs stay
- * Super Admin only and are shown as locked rows in the matrix.
+ * ADM_CUSTOM_ROLES / ADM_ROLES manage the permission system itself. They are
+ * assignable to custom roles only and never by a bulk "select all" in the matrix;
+ * Super Admin can never be restricted.
  */
 export const ADMIN_MODULES = [
   "ADM_DEPARTMENTS", "ADM_DESIGNATIONS", "ADM_LEAVE_POLICIES",
   "ADM_WORK_LOCATIONS", "ADM_CLAIM_TYPES",
+  "ADM_CUSTOM_ROLES", "ADM_ROLES",
 ] as const;
 
 const ALL_MODULES = [

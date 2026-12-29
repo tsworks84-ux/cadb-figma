@@ -26,8 +26,12 @@ type ModuleRow = {
   label: string;
   isHeader?: boolean;
   indent?: boolean;
-  /** Super-Admin-only row: shown for completeness, never assignable. */
-  locked?: boolean;
+  /**
+   * Role management: edits the permission system itself, so whoever holds it can grant
+   * their own role everything else. Assignable to custom roles only (locked for the
+   * built-in roles) and left out of every bulk "select all" — each box is ticked alone.
+   */
+  roleAdmin?: boolean;
   /** Explains what the columns mean when a module reads them differently. */
   hint?: string;
 };
@@ -77,14 +81,13 @@ const MODULE_ROWS: ModuleRow[] = [
   { key: "ADM_LEAVE_POLICIES",label: "Leave Policies",           indent: true },
   { key: "ADM_WORK_LOCATIONS",label: "Work Locations",           indent: true },
   { key: "ADM_CLAIM_TYPES",   label: "Claim Types",              indent: true },
-  // Both edit the permission system itself — granting either would let the holder
-  // grant themselves everything else, so they stay Super Admin only.
-  { key: "_ADM_CUSTOM_ROLES", label: "Custom Roles",             indent: true, locked: true },
-  { key: "_ADM_ROLES",        label: "Roles & Permissions",      indent: true, locked: true },
+  { key: "ADM_CUSTOM_ROLES",  label: "Custom Roles",             indent: true, roleAdmin: true, hint: "Add, edit or remove custom roles." },
+  { key: "ADM_ROLES",         label: "Roles & Permissions",      indent: true, roleAdmin: true, hint: "Edit = change any role but Super Admin." },
 ];
 
-/** Rows that map to a real RolePermission record — the only ones that can be toggled. */
-const ASSIGNABLE_ROWS = MODULE_ROWS.filter((r) => !r.isHeader && !r.locked);
+/** Rows the bulk toggles (master / column / select-all) act on. Role-management rows are
+ *  left out so "select all" can never quietly hand out control of the matrix. */
+const BULK_ROWS = MODULE_ROWS.filter((r) => !r.isHeader && !r.roleAdmin);
 const ROLE_META: Record<string, { label: string; color: string; description: string }> = {
   SUPER_ADMIN: { label: "Super Admin",   color: "bg-red-100 text-red-700",    description: "Full system access. Cannot be restricted." },
   HR_ADMIN:    { label: "HR Admin",      color: "bg-purple-100 text-purple-700", description: "Manages employees, leaves, claims, and policies." },
@@ -404,7 +407,7 @@ function DesignationsTab({ perms }: { perms: ModulePerms }) {
 }
 
 // ── Roles & Permissions Tab ──────────────────────────────────────────────────
-function RolesTab({ isSA }: { isSA: boolean }) {
+function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
   const qc = useQueryClient();
   const [expandedRole, setExpandedRole] = useState<string | null>("HR_ADMIN");
   const [bulkPending, setBulkPending] = useState(false);
@@ -440,7 +443,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
   }
 
   function togglePerm(role: string, module: string, perm: string, current: boolean) {
-    if (!isSA || role === "SUPER_ADMIN") return;
+    if (!canEdit || role === "SUPER_ADMIN") return;
     const existing = permMap[role]?.[module] ?? {};
     const updated = { ...existing, [perm]: !current };
     const payload = {
@@ -455,8 +458,8 @@ function RolesTab({ isSA }: { isSA: boolean }) {
   }
 
   async function toggleColumn(role: string, perm: string) {
-    if (!isSA || role === "SUPER_ADMIN" || bulkPending) return;
-    const dataRows = ASSIGNABLE_ROWS;
+    if (!canEdit || role === "SUPER_ADMIN" || bulkPending) return;
+    const dataRows = BULK_ROWS;
     const allChecked = dataRows.every((row) => permMap[role]?.[row.key]?.[perm] ?? false);
     const setTo = !allChecked;
     setBulkPending(true);
@@ -478,7 +481,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
   }
 
   async function toggleRow(role: string, module: string) {
-    if (!isSA || role === "SUPER_ADMIN" || bulkPending) return;
+    if (!canEdit || role === "SUPER_ADMIN" || bulkPending) return;
     const ex = permMap[role]?.[module] ?? {};
     const allChecked = PERMS.every((p) => ex[p] ?? false);
     const setTo = !allChecked;
@@ -496,8 +499,8 @@ function RolesTab({ isSA }: { isSA: boolean }) {
   }
 
   async function toggleAll(role: string) {
-    if (!isSA || role === "SUPER_ADMIN" || bulkPending) return;
-    const dataRows = ASSIGNABLE_ROWS;
+    if (!canEdit || role === "SUPER_ADMIN" || bulkPending) return;
+    const dataRows = BULK_ROWS;
     const allChecked = dataRows.every((row) => PERMS.every((p) => permMap[role]?.[row.key]?.[p] ?? false));
     const setTo = !allChecked;
     setBulkPending(true);
@@ -516,16 +519,16 @@ function RolesTab({ isSA }: { isSA: boolean }) {
   }
 
   function colAllChecked(role: string, perm: string) {
-    return ASSIGNABLE_ROWS.every((row) => permMap[role]?.[row.key]?.[perm] ?? false);
+    return BULK_ROWS.every((row) => permMap[role]?.[row.key]?.[perm] ?? false);
   }
   function colSomeChecked(role: string, perm: string) {
-    return ASSIGNABLE_ROWS.some((row) => permMap[role]?.[row.key]?.[perm] ?? false);
+    return BULK_ROWS.some((row) => permMap[role]?.[row.key]?.[perm] ?? false);
   }
   function masterAllChecked(role: string) {
-    return ASSIGNABLE_ROWS.every((row) => PERMS.every((p) => permMap[role]?.[row.key]?.[p] ?? false));
+    return BULK_ROWS.every((row) => PERMS.every((p) => permMap[role]?.[row.key]?.[p] ?? false));
   }
   function masterSomeChecked(role: string) {
-    return ASSIGNABLE_ROWS.some((row) => PERMS.some((p) => permMap[role]?.[row.key]?.[p] ?? false));
+    return BULK_ROWS.some((row) => PERMS.some((p) => permMap[role]?.[row.key]?.[p] ?? false));
   }
 
   const SYSTEM_ROLE_ORDER = ["SUPER_ADMIN", "HR_ADMIN", "DEPT_HEAD", "EMPLOYEE"];
@@ -567,6 +570,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
           {allRoles.map(({ name: role, label, color, description, isCustom }) => {
             const isLocked = role === "SUPER_ADMIN";
             const isOpen = expandedRole === role;
+            const editable = canEdit && !isLocked;
 
             return (
               <div key={role} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -593,7 +597,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                           <th className="px-5 py-2.5 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider w-32">
                             <div className="flex items-center gap-2">
                               <span>Module</span>
-                              {isSA && !isLocked && (
+                              {editable && (
                                 <button
                                   onClick={() => toggleAll(role)}
                                   disabled={bulkPending}
@@ -611,7 +615,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                             <th key={p} className="px-4 py-2.5 text-center text-xs font-semibold text-gray-400 uppercase tracking-wider">
                               <div className="flex flex-col items-center gap-1">
                                 <span>{PERM_LABEL[p]}</span>
-                                {isSA && !isLocked && (
+                                {editable && (
                                   <button
                                     onClick={() => toggleColumn(role, p)}
                                     disabled={bulkPending}
@@ -626,7 +630,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                               </div>
                             </th>
                           ))}
-                          {isSA && !isLocked && <th className="px-3 py-2.5 text-center text-xs font-semibold text-gray-400 uppercase tracking-wider">All</th>}
+                          {editable && <th className="px-3 py-2.5 text-center text-xs font-semibold text-gray-400 uppercase tracking-wider">All</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-50">
@@ -635,7 +639,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                             return (
                               <tr key={row.key} className="bg-gray-50">
                                 <td
-                                  colSpan={COLS + (isSA && !isLocked ? 2 : 1)}
+                                  colSpan={COLS + (editable ? 2 : 1)}
                                   className="px-5 py-2 text-xs font-bold text-gray-500 uppercase tracking-wider"
                                 >
                                   {row.label}
@@ -643,23 +647,19 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                               </tr>
                             );
                           }
-                          if (row.locked) {
-                            // Editing the permission system is escalation-equivalent:
-                            // whoever holds it can grant themselves everything else.
+                          if (row.roleAdmin && !isCustom && !isLocked) {
+                            // A built-in role is held by whole groups at once, so role
+                            // management is only ever granted through a custom role.
                             return (
                               <tr key={row.key} className="bg-gray-50/50">
                                 <td className={`py-3 text-sm font-medium text-gray-400 ${row.indent ? "pl-8 pr-3" : "px-5"}`}>
                                   {row.indent && <span className="text-gray-300 mr-1.5">└</span>}
                                   {row.label}
                                 </td>
-                                <td colSpan={COLS + (isSA && !isLocked ? 1 : 0)} className="px-4 py-3">
+                                <td colSpan={COLS + (editable ? 1 : 0)} className="px-4 py-3">
                                   <div className="flex items-center gap-1.5 text-xs text-gray-400">
                                     <Lock className="h-3 w-3 shrink-0" />
-                                    <span>
-                                      {isLocked
-                                        ? "Always available to Super Admin"
-                                        : "Super Admin only — grants here would allow granting every other permission"}
-                                    </span>
+                                    <span>Assignable to custom roles only — create one to delegate role management</span>
                                   </div>
                                 </td>
                               </tr>
@@ -674,10 +674,13 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                                 {row.indent && <span className="text-gray-300 mr-1.5">└</span>}
                                 {row.label}
                                 {row.hint && <p className="mt-0.5 max-w-xs text-xs font-normal text-gray-400">{row.hint}</p>}
+                                {row.roleAdmin && editable && (
+                                  <p className="mt-0.5 max-w-xs text-xs font-normal text-amber-600">Can grant itself anything. Skipped by Select all.</p>
+                                )}
                               </td>
                               {PERMS.map((perm) => {
                                 const val = mp[perm] ?? false;
-                                const canToggle = isSA && !isLocked;
+                                const canToggle = editable;
                                 return (
                                   <td key={perm} className="px-4 py-3 text-center">
                                     <button
@@ -694,7 +697,7 @@ function RolesTab({ isSA }: { isSA: boolean }) {
                                   </td>
                                 );
                               })}
-                              {isSA && !isLocked && (
+                              {editable && (
                                 <td className="px-3 py-3 text-center">
                                   <button
                                     onClick={() => toggleRow(role, row.key)}
@@ -1130,7 +1133,7 @@ function LeavePoliciesTab({ perms }: { perms: ModulePerms }) {
 }
 
 // ── Custom Roles Tab ──────────────────────────────────────────────────────────
-function CustomRolesTab() {
+function CustomRolesTab({ perms, myRole }: { perms: ModulePerms; myRole?: string }) {
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
@@ -1225,12 +1228,14 @@ function CustomRolesTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-gray-500">{customRoles.length} custom role{customRoles.length !== 1 ? "s" : ""}</p>
+        {perms.canCreate && (
         <button
           onClick={() => setShowCreate(true)}
           className="inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-white hover:opacity-90" style={{ backgroundColor: "#2C3E7C" }}
         >
           <Plus className="h-4 w-4" /> New Role
         </button>
+        )}
       </div>
 
       {/* Create form */}
@@ -1349,9 +1354,13 @@ function CustomRolesTab() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                    {perms.canEdit && (
                     <button onClick={() => startEdit(role)} className="rounded-lg border border-gray-200 p-1.5 text-gray-500 hover:bg-gray-100">
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
+                    )}
+                    {/* Can't delete the role you're signed in with — it would cut off your own access. */}
+                    {perms.canDelete && role.name !== myRole && (
                     <button
                       onClick={() => { if (confirm(`Delete role "${role.label}"? Employees with this role will lose access.`)) deleteMut.mutate(role.name); }}
                       disabled={deleteMut.isPending}
@@ -1359,6 +1368,7 @@ function CustomRolesTab() {
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1793,8 +1803,8 @@ function NotificationsTab() {
 
 /**
  * Each tab maps to its own permission module, so the Super Admin can hand out one
- * tab at a time. The two role-management tabs carry no module: editing the matrix
- * is escalation-equivalent, so they stay Super Admin only.
+ * tab at a time. The two role-management modules are assignable to custom roles only
+ * (see ROLE_ADMIN_MODULES in the API). Notifications stays Super Admin only.
  */
 const TABS = [
   { id: "departments",    label: "Departments",         module: "ADM_DEPARTMENTS" },
@@ -1802,8 +1812,8 @@ const TABS = [
   { id: "leaves",         label: "Leave Policies",      module: "ADM_LEAVE_POLICIES" },
   { id: "work-locations", label: "Work Locations",      module: "ADM_WORK_LOCATIONS" },
   { id: "claim-types",    label: "Claim Types",         module: "ADM_CLAIM_TYPES" },
-  { id: "custom-roles",   label: "Custom Roles",        superAdminOnly: true },
-  { id: "roles",          label: "Roles & Permissions", superAdminOnly: true },
+  { id: "custom-roles",   label: "Custom Roles",        module: "ADM_CUSTOM_ROLES" },
+  { id: "roles",          label: "Roles & Permissions", module: "ADM_ROLES" },
   { id: "notifications",  label: "Notifications",       superAdminOnly: true },
 ] as const;
 
@@ -1876,8 +1886,8 @@ export default function AdminPage() {
       {activeTab === "leaves"         && <LeavePoliciesTab perms={permsFor("ADM_LEAVE_POLICIES")} />}
       {activeTab === "work-locations" && <WorkLocationsTab perms={permsFor("ADM_WORK_LOCATIONS")} />}
       {activeTab === "claim-types"    && <ClaimTypesTab    perms={permsFor("ADM_CLAIM_TYPES")} />}
-      {activeTab === "custom-roles"   && <CustomRolesTab />}
-      {activeTab === "roles"          && <RolesTab isSA={isSA} />}
+      {activeTab === "custom-roles"   && <CustomRolesTab perms={permsFor("ADM_CUSTOM_ROLES")} myRole={user?.role} />}
+      {activeTab === "roles"          && <RolesTab isSA={isSA} canEdit={permsFor("ADM_ROLES").canEdit} />}
       {activeTab === "notifications"  && <NotificationsTab />}
     </div>
   );

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate } from "../../middleware/authenticate.js";
 import type { JwtPayload } from "@cadb/types";
+import { assertEmployeeRecord } from "../../utils/employeeAccess.js";
 
 const schema = z.object({
   accountName: z.string().min(1),
@@ -20,9 +21,8 @@ export async function bankDetailRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId } = request.params as { employeeId: string };
 
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    // Own record always; anyone else's needs Bank Details → View and reach over them.
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_BANK", "canView", reply)) return;
 
     const data = await prisma.bankDetail.findMany({
       where: { employeeId },
@@ -35,9 +35,8 @@ export async function bankDetailRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId } = request.params as { employeeId: string };
 
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    // Own record always; anyone else's needs Bank Details → Create and reach over them.
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_BANK", "canCreate", reply)) return;
 
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
@@ -57,9 +56,8 @@ export async function bankDetailRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId, id } = request.params as { employeeId: string; id: string };
 
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    // Own record always; anyone else's needs Bank Details → Edit and reach over them.
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_BANK", "canEdit", reply)) return;
 
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
@@ -81,9 +79,8 @@ export async function bankDetailRoutes(fastify: FastifyInstance) {
     const user = request.user as JwtPayload;
     const { employeeId, id } = request.params as { employeeId: string; id: string };
 
-    if (user.role === "EMPLOYEE" && user.sub !== employeeId) {
-      return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
-    }
+    // Own record always; anyone else's needs Bank Details → Delete and reach over them.
+    if (!await assertEmployeeRecord(user, employeeId, "EMP_BANK", "canDelete", reply)) return;
 
     const detail = await prisma.bankDetail.findFirst({ where: { id, employeeId } });
     if (!detail) return reply.status(404).send({ success: false, error: "Not found", statusCode: 404 });

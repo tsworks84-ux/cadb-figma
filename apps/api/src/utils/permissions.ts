@@ -54,14 +54,15 @@ export async function hasAnyPermission(
  * to employees" is a POST but is really an edit of the configuration's reach.
  * SUPER_ADMIN always passes; its grants are implicit and not editable.
  */
-export function requirePermission(module: string, action: PermAction) {
+export function requirePermission(module: string | string[], action: PermAction) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = request.user as JwtPayload | undefined;
     if (!user) {
       return reply.status(401).send({ success: false, error: "Unauthorized", statusCode: 401 });
     }
     if (user.role === "SUPER_ADMIN") return;
-    if (await hasPermission(user, module, action)) return;
+    const modules = Array.isArray(module) ? module : [module];
+    if (await hasAnyPermission(user, modules, action)) return;
 
     return reply.status(403).send({
       success: false,
@@ -75,15 +76,22 @@ export function requirePermission(module: string, action: PermAction) {
 
 /**
  * One module per Administration tab, so a role can be handed a single tab.
- *
- * Custom Roles and Roles & Permissions are absent on purpose: whoever can edit the
- * permission matrix can grant themselves every other permission, so those two tabs
- * stay hard-coded to SUPER_ADMIN (see roles.ts, which requires the role directly).
  */
 export const ADMIN_MODULES = [
   "ADM_DEPARTMENTS", "ADM_DESIGNATIONS", "ADM_LEAVE_POLICIES",
   "ADM_WORK_LOCATIONS", "ADM_CLAIM_TYPES",
 ] as const;
+
+/**
+ * The two tabs that manage the permission system itself. Whoever holds ADM_ROLES can
+ * grant their own role everything else, so these are handed out deliberately:
+ *   - only to custom roles (never HR_ADMIN / DEPT_HEAD / EMPLOYEE — a grant there
+ *     would reach every holder of a built-in role at once);
+ *   - never by a bulk "select all" in the matrix — each box is ticked on its own.
+ * SUPER_ADMIN is out of reach either way: its row cannot be edited, nobody but a
+ * Super Admin can give or take the SUPER_ADMIN role, and Reset stays Super Admin only.
+ */
+export const ROLE_ADMIN_MODULES = ["ADM_CUSTOM_ROLES", "ADM_ROLES"] as const;
 
 // ─── ACADEMICS MODULE GATING ────────────────────────────────────────────────
 

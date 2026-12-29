@@ -9,6 +9,7 @@ import { randomUUID } from "crypto";
 import { uploadFile } from "../../utils/s3.js";
 import { computeAccrued, computeCarryForward, lopDaysInMonth, roundDays, IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
 import { hasAnyPermission, ACADEMICS_MODULES } from "../../utils/permissions.js";
+import { canReachEmployee, assertEmployeeRecord } from "../../utils/employeeAccess.js";
 import { WORKING_STATUSES, ARCHIVED_STATUSES } from "../../utils/staffStatus.js";
 import { createWriteStream, mkdirSync } from "fs";
 import { join, dirname } from "path";
@@ -118,53 +119,15 @@ function profileCompleteness(emp: Record<string, unknown>) {
   };
 }
 
-// Returns true if the target employee belongs to any of the given departments,
-// checking both their primary departmentId and any EmployeeDepartment membership rows.
-async function isInDepts(employeeId: string, deptIds: string[]): Promise<boolean> {
-  if (deptIds.length === 0) return false;
-  const emp = await prisma.employee.findFirst({
-    where: {
-      id: employeeId,
-      OR: [
-        { departmentId: { in: deptIds } },
-        { deptMemberships: { some: { departmentId: { in: deptIds } } } },
-      ],
-    },
-    select: { id: true },
-  });
-  return emp !== null;
-}
-
-// Returns false (and sends 403) if the requester cannot access the target employee.
-// SUPER_ADMIN and HR_ADMIN have unrestricted access.
-// DEPT_HEAD can only access employees in departments they head.
-// Custom roles can only access employees in their configured department access list.
-// EMPLOYEE can only access their own record.
+// Returns false (and sends 403) if the requester cannot reach the target employee.
+// The rule itself (SA/HR: all; DEPT_HEAD: headed depts; custom role: its dept list;
+// EMPLOYEE: self) lives in utils/employeeAccess.ts so the document and bank routes share it.
 async function assertCanAccess(
   user: JwtPayload,
   targetId: string,
   reply: FastifyReply,
 ): Promise<boolean> {
-  if (user.role === "SUPER_ADMIN" || user.role === "HR_ADMIN") return true;
-  if (user.sub === targetId) return true;
-  if (user.role === "DEPT_HEAD") {
-    const headDepts = await prisma.employeeDepartment.findMany({
-      where: { employeeId: user.sub, isHead: true },
-      select: { departmentId: true },
-    });
-    const deptIds = headDepts.map((m) => m.departmentId);
-    if (await isInDepts(targetId, deptIds)) return true;
-  } else if (user.role !== "EMPLOYEE") {
-    // Custom role — check RoleDepartmentAccess
-    const access = await prisma.roleDepartmentAccess.findMany({
-      where: { roleName: user.role },
-      select: { departmentId: true },
-    });
-    if (access.length > 0) {
-      const deptIds = access.map((a) => a.departmentId);
-      if (await isInDepts(targetId, deptIds)) return true;
-    }
-  }
+  if (await canReachEmployee(user, targetId)) return true;
   reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
   return false;
 }
@@ -578,6 +541,11 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     }
 
     const d = parsed.data;
+    // Only a Super Admin can make another Super Admin — the same rule the profile
+    // edit applies to `role`. Without it HR could mint one from the New Employee form.
+    if (d.role === "SUPER_ADMIN" && (request.user as JwtPayload).role !== "SUPER_ADMIN") {
+      return reply.status(403).send({ success: false, error: "Only a Super Admin can create a Super Admin", statusCode: 403 });
+    }
     const joiningDateObj = new Date(d.joiningDate);
     const password = d.initialPassword ?? `Centum@${new Date().getFullYear()}`;
     const passwordHash = await hashPassword(password);
@@ -848,14 +816,18 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   });
 
   // ── Qualifications ──────────────────────────────────────────────────────────
+  // Qualifications and certifications sit on the profile's Documents tab and carry
+  // certificate files, so they follow EMP_DOCUMENTS like the documents themselves.
   fastify.get("/:id/qualifications", async (request, reply) => {
     const { id } = request.params as { id: string };
+    if (!await assertEmployeeRecord(request.user as JwtPayload, id, "EMP_DOCUMENTS", "canView", reply)) return;
     const data = await prisma.qualification.findMany({ where: { employeeId: id } });
     return reply.send({ success: true, data });
   });
 
   fastify.post("/:id/qualifications", async (request, reply) => {
     const { id } = request.params as { id: string };
+    if (!await assertEmployeeRecord(request.user as JwtPayload, id, "EMP_DOCUMENTS", "canCreate", reply)) return;
 
     let bodyData: Record<string, any> = {};
     let documentUrl: string | undefined;
@@ -911,7 +883,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   fastify.delete("/:id/qualifications/:qualId", async (request, reply) => {
     const { id, qualId } = request.params as { id: string; qualId: string };
     const user = request.user as JwtPayload;
-    if (!await assertCanAccess(user, id, reply)) return;
+    if (!await assertEmployeeRecord(user, id, "EMP_DOCUMENTS", "canDelete", reply)) return;
     const q = await prisma.qualification.findFirst({ where: { id: qualId, employeeId: id } });
     if (!q) return reply.status(404).send({ success: false, error: "Not found", statusCode: 404 });
     await prisma.qualification.delete({ where: { id: qualId } });
@@ -921,12 +893,14 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   // ── Certifications ──────────────────────────────────────────────────────────
   fastify.get("/:id/certifications", async (request, reply) => {
     const { id } = request.params as { id: string };
+    if (!await assertEmployeeRecord(request.user as JwtPayload, id, "EMP_DOCUMENTS", "canView", reply)) return;
     const data = await prisma.certification.findMany({ where: { employeeId: id } });
     return reply.send({ success: true, data });
   });
 
   fastify.post("/:id/certifications", async (request, reply) => {
     const { id } = request.params as { id: string };
+    if (!await assertEmployeeRecord(request.user as JwtPayload, id, "EMP_DOCUMENTS", "canCreate", reply)) return;
     const parsed = certificationSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: "Validation failed", statusCode: 400 });
@@ -946,7 +920,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   fastify.delete("/:id/certifications/:certId", async (request, reply) => {
     const { id, certId } = request.params as { id: string; certId: string };
     const user = request.user as JwtPayload;
-    if (!await assertCanAccess(user, id, reply)) return;
+    if (!await assertEmployeeRecord(user, id, "EMP_DOCUMENTS", "canDelete", reply)) return;
     const c = await prisma.certification.findFirst({ where: { id: certId, employeeId: id } });
     if (!c) return reply.status(404).send({ success: false, error: "Not found", statusCode: 404 });
     await prisma.certification.delete({ where: { id: certId } });

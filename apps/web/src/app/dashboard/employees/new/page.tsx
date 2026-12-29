@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "@/store/auth";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import {
@@ -639,6 +640,8 @@ export default function NewEmployeePage() {
   const { data: employees }    = useQuery({ queryKey: ["employees-lookup"], queryFn: () => api.get("/api/v1/employees/lookup").then((r) => r.data.data), staleTime: Infinity });
   const { data: workLocations } = useQuery({ queryKey: ["work-locations"], queryFn: () => api.get("/api/v1/work-locations").then((r) => r.data.data as { id: string; name: string }[]), staleTime: Infinity });
   const { data: customRoles = [] } = useQuery<{ name: string; label: string }[]>({ queryKey: ["custom-roles"], queryFn: () => api.get("/api/v1/roles/custom").then((r) => r.data.data), staleTime: 5 * 60 * 1000 });
+  // Only a Super Admin may create another one; the API refuses it from anyone else.
+  const isSuperAdmin = useAuthStore((s) => s.user?.role) === "SUPER_ADMIN";
 
   // ── Live checklist for Step 1 ─────────────────────────────────────────────
   const checklist = [
@@ -1073,7 +1076,7 @@ export default function NewEmployeePage() {
                         <option value="EMPLOYEE">Employee — Self-service dashboard, tasks, leaves, policies and training</option>
                         <option value="DEPT_HEAD">Manager (Dept Head) — Team visibility, leave approvals, task review and reports</option>
                         <option value="HR_ADMIN">HR Admin — Employee data, notice board, policies and configuration</option>
-                        <option value="SUPER_ADMIN">Super Admin — Full unrestricted access</option>
+                        {isSuperAdmin && <option value="SUPER_ADMIN">Super Admin — Full unrestricted access</option>}
                       </optgroup>
                       {customRoles.length > 0 && (
                         <optgroup label="Custom Roles">
