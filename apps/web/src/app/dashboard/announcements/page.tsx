@@ -13,6 +13,7 @@ import {
   MoreVertical, TrendingUp, Paperclip, Download, ImageIcon, Archive,
   Info, ChevronUp, ChevronDown, Mail, Phone, MessageSquare,
 } from "lucide-react";
+import { FileLink } from "@/lib/files";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -198,12 +199,12 @@ function NoticeCard({
         {a.attachments?.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-4">
             {a.attachments.map((att) => (
-              <a key={att.url} href={`${API_BASE}${att.url}`} target="_blank" rel="noopener noreferrer"
+              <FileLink key={att.url} href={`${API_BASE}${att.url}`} target="_blank" rel="noopener noreferrer"
                 className="flex items-center gap-1.5 px-2.5 py-1 bg-gray-50 border border-gray-200 rounded-md text-xs text-gray-600 hover:bg-blue-50 hover:border-blue-200 transition-colors">
                 <AttachmentIcon type={att.type} />
                 <span className="max-w-[140px] truncate">{att.name}</span>
                 <Download className="h-3 w-3 text-gray-400" />
-              </a>
+              </FileLink>
             ))}
           </div>
         )}

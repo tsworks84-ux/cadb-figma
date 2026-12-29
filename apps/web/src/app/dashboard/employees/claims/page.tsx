@@ -11,6 +11,7 @@ import {
 import { api } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import { usePermissionsState } from "@/hooks/usePermissions";
+import { FileLink } from "@/lib/files";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -214,7 +215,7 @@ function ReviewModal({ claim, canApprove, onClose }: {
               <ul className="mt-2 space-y-1.5">
                 {claim.receipts.map((r) => (
                   <li key={r.id}>
-                    <a
+                    <FileLink
                       href={`${API_BASE}${r.fileUrl}`}
                       target="_blank"
                       rel="noreferrer"
@@ -225,7 +226,7 @@ function ReviewModal({ claim, canApprove, onClose }: {
                         <span className="truncate">{r.fileName}</span>
                       </span>
                       <span className="shrink-0 text-xs text-gray-500">{formatCurrency(r.amount)}</span>
-                    </a>
+                    </FileLink>
                   </li>
                 ))}
               </ul>

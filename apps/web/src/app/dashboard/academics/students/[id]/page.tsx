@@ -19,6 +19,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { formatDate, fullName } from "@/lib/utils";
+import { FileLink } from "@/lib/files";
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 // Native select chrome ignores border/radius/padding on some browsers, leaving
@@ -2531,12 +2532,12 @@ function AssignmentsTab({ student }: { student: any }) {
                                   <span className="text-xs text-gray-400">{a.faculty.firstName} {a.faculty.lastName}</span>
                                 )}
                                 {a.attachmentUrl && (
-                                  <a href={a.attachmentUrl} target="_blank" rel="noreferrer"
+                                  <FileLink href={a.attachmentUrl} target="_blank" rel="noreferrer"
                                     className="flex items-center gap-1 text-xs text-indigo-500 hover:underline"
                                     onClick={(e) => e.stopPropagation()}>
                                     <Paperclip className="h-3 w-3 shrink-0" />
                                     {a.attachmentName ?? "Attachment"}
-                                  </a>
+                                  </FileLink>
                                 )}
                               </div>
                               {a.topics && <p className="text-xs text-gray-400 truncate mt-0.5">{a.topics}</p>}

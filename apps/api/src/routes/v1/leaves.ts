@@ -106,7 +106,7 @@ function summariseLeave(application: any): string {
  * has authority over their reports. They also never match self, so heading your
  * own department doesn't let you approve your own leave.
  */
-async function hasLeaveAuthorityOver(
+export async function hasLeaveAuthorityOver(
   user: JwtPayload,
   targetId: string,
   action: "canView" | "canApprove",

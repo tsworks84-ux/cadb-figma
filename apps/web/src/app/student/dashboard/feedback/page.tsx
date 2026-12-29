@@ -11,6 +11,7 @@ import {
   CheckCircle2, Clock, X, Send, User, Paperclip,
   RotateCcw, XCircle, ChevronDown, ChevronUp,
 } from "lucide-react";
+import { FileLink } from "@/lib/files";
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -312,11 +313,11 @@ function FeedbackCard({ item }: { item: FeedbackItem }) {
                       </div>
                       <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{msg.message}</p>
                       {msg.attachmentUrl && (
-                        <a href={msg.attachmentUrl} target="_blank" rel="noopener noreferrer"
+                        <FileLink who="student" href={msg.attachmentUrl} target="_blank" rel="noopener noreferrer"
                           className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-white border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors">
                           <Paperclip className="h-3 w-3" />
                           {msg.attachmentName ?? "Attachment"}
-                        </a>
+                        </FileLink>
                       )}
                     </div>
                   );

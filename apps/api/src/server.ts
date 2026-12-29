@@ -21,6 +21,7 @@ import { designationRoutes } from "./routes/v1/designations.js";
 import { documentRoutes } from "./routes/v1/documents.js";
 import { bankDetailRoutes } from "./routes/v1/bankDetails.js";
 import { roleRoutes } from "./routes/v1/roles.js";
+import { uploadAccess } from "./utils/fileAccess.js";
 import { bonusRoutes } from "./routes/v1/bonus.js";
 import { leavePolicyRoutes } from "./routes/v1/leavePolicies.js";
 import { holidayRoutes } from "./routes/v1/holidays.js";
@@ -60,7 +61,7 @@ import { confirmExpiredProbations } from "./utils/probation.js";
 import { runExamStageSweep } from "./utils/examSweep.js";
 import { drainNotifications } from "./utils/notify/dispatcher.js";
 import { createReadStream, existsSync } from "fs";
-import { join, dirname, extname } from "path";
+import { dirname, extname, resolve, sep } from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -176,15 +177,28 @@ const MIME: Record<string, string> = {
   ".pdf": "application/pdf",
 };
 
+// Uploaded files. Profile photos stay public (they live in <img> tags); everything
+// else needs a login and, for personal files, reach over the record — see
+// utils/fileAccess.ts. The web fetches these with its token (lib/files.tsx).
+const UPLOADS_ROOT = resolve(__dirname, "../uploads");
 server.get("/uploads/*", async (request, reply) => {
   const filePath = (request.params as Record<string, string>)["*"];
-  const fullPath = join(__dirname, "../uploads", filePath);
-  if (!existsSync(fullPath)) {
+  const fullPath = resolve(UPLOADS_ROOT, filePath);
+  // Never serve anything outside the uploads folder (e.g. "../.env").
+  if (!fullPath.startsWith(UPLOADS_ROOT + sep) || !existsSync(fullPath)) {
     return reply.status(404).send({ success: false, error: "File not found" });
+  }
+  const verdict = await uploadAccess(request, `/uploads/${filePath}`);
+  if (verdict === "unauthorized") {
+    return reply.status(401).send({ success: false, error: "Unauthorized", statusCode: 401 });
+  }
+  if (verdict === "forbidden") {
+    return reply.status(403).send({ success: false, error: "You don't have access to this file", statusCode: 403 });
   }
   const mime = MIME[extname(fullPath).toLowerCase()] ?? "application/octet-stream";
   reply.header("Content-Type", mime);
-  reply.header("Cache-Control", "public, max-age=31536000, immutable");
+  reply.header("X-Content-Type-Options", "nosniff");
+  reply.header("Cache-Control", verdict === "public" ? "public, max-age=31536000, immutable" : "private, no-store");
   return reply.send(createReadStream(fullPath));
 });
 

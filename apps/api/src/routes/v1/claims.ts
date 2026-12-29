@@ -62,7 +62,7 @@ async function canOverrideClaims(user: JwtPayload): Promise<boolean> {
  * permission matrix now hands out for this on purpose, and it is honoured for
  * built-in roles too — it is a new module, denied for everyone until granted.
  */
-async function canSeeAllClaims(user: JwtPayload): Promise<boolean> {
+export async function canSeeAllClaims(user: JwtPayload): Promise<boolean> {
   return user.role === "SUPER_ADMIN" || user.role === "HR_ADMIN"
     || (isCustomRole(user.role) && await hasAnyPermission(user, ["CLAIMS", "EMP_LEAVES"], "canView"))
     || await hasPermission(user, "EMP_ALL_CLAIMS", "canView");
@@ -75,7 +75,7 @@ async function canSeeAllClaims(user: JwtPayload): Promise<boolean> {
  * Reading the all-claims list is deliberately a weaker grant: a role can be given
  * visibility over everyone's claims without being able to decide any of them.
  */
-async function canReviewClaims(user: JwtPayload): Promise<boolean> {
+export async function canReviewClaims(user: JwtPayload): Promise<boolean> {
   return user.role === "SUPER_ADMIN" || user.role === "HR_ADMIN"
     || await hasPermission(user, "EMP_ALL_CLAIMS", "canApprove");
 }

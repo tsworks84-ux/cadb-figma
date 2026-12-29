@@ -13,6 +13,7 @@ import {
   Activity, ClipboardList,
 } from "lucide-react";
 import { toast } from "sonner";
+import { FileLink } from "@/lib/files";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -345,14 +346,14 @@ function TaskDetailInline({ task: listTask, onClose }: { task: Task; onClose: ()
       {/* Attachment */}
       {listTask.attachmentName && (
         <div className="px-8 py-2.5 border-b border-gray-100">
-          <a
+          <FileLink
             href={`${API_URL}${listTask.attachmentUrl}`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-2 text-sm text-blue-600 hover:underline"
           >
             <Paperclip className="h-4 w-4" />{listTask.attachmentName}
-          </a>
+          </FileLink>
         </div>
       )}
 

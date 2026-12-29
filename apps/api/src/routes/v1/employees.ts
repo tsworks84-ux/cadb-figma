@@ -940,7 +940,8 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   fastify.get("/:id/salary-slips", async (request, reply) => {
     const { id } = request.params as { id: string };
     const user = request.user as JwtPayload;
-    if (!await assertCanAccess(user, id, reply)) return;
+    // Reach alone let a custom role read pay with "Monthly Payout" unticked.
+    if (!await assertEmployeeRecord(user, id, "EMP_PAYOUT", "canView", reply)) return;
     const data = await prisma.salarySlip.findMany({
       where: { employeeId: id },
       orderBy: [{ year: "desc" }, { month: "desc" }],
@@ -1033,6 +1034,8 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   // ── Salary Config ───────────────────────────────────────────────────────────
   fastify.get("/:id/salary-config", async (request, reply) => {
     const { id } = request.params as { id: string };
+    // Had no check at all: any signed-in user could read anyone's CTC / pay structure.
+    if (!await assertEmployeeRecord(request.user as JwtPayload, id, "EMP_SALARY", "canView", reply)) return;
     const data = await prisma.employeeSalaryConfig.findUnique({ where: { employeeId: id } });
     return reply.send({ success: true, data });
   });
@@ -1062,7 +1065,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
   fastify.get("/:id/monthly-receivables", async (request, reply) => {
     const { id } = request.params as { id: string };
     const user = request.user as JwtPayload;
-    if (!await assertCanAccess(user, id, reply)) return;
+    if (!await assertEmployeeRecord(user, id, "EMP_PAYOUT", "canView", reply)) return;
 
     const q = request.query as Record<string, string>;
     const now = new Date();

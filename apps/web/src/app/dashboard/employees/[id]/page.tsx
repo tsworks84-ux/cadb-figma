@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { FileLink, useFileObjectUrl } from "@/lib/files";
 
 const FACULTY_CATEGORIES = [
   { value: "JEE_MAIN", label: "JEE Main" },
@@ -1034,7 +1035,8 @@ function DocumentCard({
   }
 
   const isImage = existing?.mimeType?.startsWith("image/");
-  const previewUrl = existing ? `${API_BASE}${existing.fileUrl}` : null;
+  // Fetched with the viewer's login — /uploads is no longer public.
+  const { src: thumbSrc } = useFileObjectUrl(isImage ? existing?.fileUrl : null);
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -1042,14 +1044,14 @@ function DocumentCard({
         <span className="text-sm font-semibold text-gray-800">{label}</span>
         {existing && (
           <div className="flex items-center gap-1.5">
-            <a
-              href={previewUrl!}
+            <FileLink
+              href={existing.fileUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
             >
               <Eye className="h-3.5 w-3.5" /> View
-            </a>
+            </FileLink>
             {canWrite && (
               <button
                 onClick={() => deleteMutation.mutate()}
@@ -1066,11 +1068,9 @@ function DocumentCard({
       <div className="p-4">
         {existing ? (
           isImage ? (
-            <img
-              src={previewUrl!}
-              alt={label}
-              className="w-full h-32 object-cover rounded-lg border border-gray-100"
-            />
+            thumbSrc
+              ? <img src={thumbSrc} alt={label} className="w-full h-32 object-cover rounded-lg border border-gray-100" />
+              : <div className="w-full h-32 rounded-lg border border-gray-100 bg-gray-50 animate-pulse" />
           ) : (
             <div className="flex items-center gap-3 p-3 rounded-lg bg-blue-50 border border-blue-100">
               <FileText className="h-8 w-8 text-blue-400 shrink-0" />
@@ -1189,10 +1189,10 @@ function OtherDocumentsSection({ employeeId, docs, canWrite = false }: { employe
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <a href={`${API_BASE}${d.fileUrl}`} target="_blank" rel="noopener noreferrer"
+              <FileLink href={`${API_BASE}${d.fileUrl}`} target="_blank" rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline">
                 <Eye className="h-3.5 w-3.5" /> View
-              </a>
+              </FileLink>
               {canWrite && (
                 <button
                   onClick={() => deleteMutation.mutate(d.id)}
@@ -2997,10 +2997,10 @@ function MonthlySalarySlip({ employeeId, salaryConfig }: { employeeId: string; s
 // ─── Policies tab: PDF Viewer Modal ──────────────────────────────────────────
 
 function EmpPdfViewerModal({ policy, onClose }: { policy: any; onClose: () => void }) {
-  const src = policy.fileUrl?.startsWith("http")
-    ? policy.fileUrl
-    : `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}${policy.fileUrl}`;
-  const [loadError, setLoadError] = useState(false);
+  // Loaded with the viewer's login — /uploads is no longer public.
+  const { src, error: fetchError } = useFileObjectUrl(policy.fileUrl);
+  const [frameError, setLoadError] = useState(false);
+  const loadError = fetchError || frameError;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/70" onClick={onClose}>
@@ -3014,15 +3014,15 @@ function EmpPdfViewerModal({ policy, onClose }: { policy: any; onClose: () => vo
           </span>
           <span className="font-semibold text-gray-900 text-sm flex-1 truncate">{policy.title}</span>
           <span className="text-xs text-gray-400 shrink-0">v{policy.version}</span>
-          <a
-            href={src}
+          <FileLink
+            href={policy.fileUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="ml-2 rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-blue-600 hover:bg-blue-50 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             Open in new tab ↗
-          </a>
+          </FileLink>
           <button
             onClick={onClose}
             className="rounded-full p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700 transition-colors"
@@ -3034,23 +3034,23 @@ function EmpPdfViewerModal({ policy, onClose }: { policy: any; onClose: () => vo
           <div className="flex flex-col items-center justify-center flex-1 gap-4 text-gray-500">
             <FileText className="h-12 w-12 text-gray-300" />
             <p className="text-sm">Could not load PDF preview.</p>
-            <a
-              href={src}
+            <FileLink
+              href={policy.fileUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90"
               style={{ backgroundColor: "#2C3E7C" }}
             >
               Open PDF directly ↗
-            </a>
+            </FileLink>
           </div>
         ) : (
-          <iframe
+          src ? <iframe
             src={src}
             title={policy.title}
             className="flex-1 w-full border-0"
             onError={() => setLoadError(true)}
-          />
+          /> : <div className="flex flex-1 items-center justify-center text-sm text-gray-400">Loading…</div>
         )}
       </div>
     </div>
@@ -3896,7 +3896,8 @@ export default function EmployeeDetailPage() {
   const { data: salaryConfig } = useQuery({
     queryKey: ["salary-config", id],
     queryFn: () => api.get(`/api/v1/employees/${id}/salary-config`).then((r) => r.data.data),
-    enabled: activeTab === "salary" || activeTab === "leaves",
+    // The Leaves tab borrows it for LoP amounts; without Salary → View those just stay blank.
+    enabled: (activeTab === "salary" || activeTab === "leaves") && recordCan("EMP_SALARY", "canView"),
   });
 
   const { data: bonusPlans } = useQuery({
@@ -4699,14 +4700,14 @@ export default function EmployeeDetailPage() {
                               <p className="text-sm text-gray-600">{q.institution}</p>
                               <p className="text-xs text-gray-400">{q.boardUniversity}</p>
                               {q.documentUrl && (
-                                <a
+                                <FileLink
                                   href={`${apiBase}${q.documentUrl}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-1"
                                 >
                                   <Eye className="h-3 w-3" /> View Certificate
-                                </a>
+                                </FileLink>
                               )}
                             </div>
                             <div className="flex items-start gap-3 shrink-0">
@@ -5051,8 +5052,10 @@ export default function EmployeeDetailPage() {
                 canAppraise={isAdmin || currentUser?.role === "DEPT_HEAD"}
               />
 
-              {/* Monthly Payout */}
-              <MonthlySalarySlip employeeId={id} salaryConfig={salaryConfig} />
+              {/* Monthly Payout — its own matrix row (EMP_PAYOUT) */}
+              {recordCan("EMP_PAYOUT", "canView") && (
+                <MonthlySalarySlip employeeId={id} salaryConfig={salaryConfig} />
+              )}
             </div>
 
             {/* Bank details sidebar — 1/3 width. Hidden without Bank Details → View. */}

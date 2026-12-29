@@ -15,6 +15,7 @@ import {
   Users, ChevronRight, SlidersHorizontal,
 } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
+import { FileLink, useFileObjectUrl } from "@/lib/files";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -215,7 +216,8 @@ function ReceiptCard({ receipt, claimId, canDelete, onDeleted }: {
 }) {
   const qc = useQueryClient();
   const isImage = receipt.mimeType?.startsWith("image/");
-  const url = `${API_BASE}${receipt.fileUrl}`;
+  const url = receipt.fileUrl as string;
+  const { src: thumbSrc } = useFileObjectUrl(isImage ? url : null);
 
   const deleteMutation = useMutation({
     mutationFn: () => api.delete(`/api/v1/claims/${claimId}/receipts/${receipt.id}`),
@@ -226,7 +228,9 @@ function ReceiptCard({ receipt, claimId, canDelete, onDeleted }: {
   return (
     <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
       {isImage
-        ? <img src={url} alt={receipt.fileName} className="h-10 w-10 rounded object-cover shrink-0 border border-gray-200" />
+        ? (thumbSrc
+            ? <img src={thumbSrc} alt={receipt.fileName} className="h-10 w-10 rounded object-cover shrink-0 border border-gray-200" />
+            : <div className="h-10 w-10 rounded bg-gray-100 border border-gray-200 shrink-0 animate-pulse" />)
         : <div className="flex h-10 w-10 items-center justify-center rounded bg-red-50 border border-red-100 shrink-0"><FileText className="h-5 w-5 text-red-400" /></div>
       }
       <div className="flex-1 min-w-0">
@@ -234,10 +238,10 @@ function ReceiptCard({ receipt, claimId, canDelete, onDeleted }: {
         <p className="text-xs text-gray-400">{receipt.mimeType?.split("/")[1]?.toUpperCase()}</p>
       </div>
       <div className="flex items-center gap-1 shrink-0">
-        <a href={url} target="_blank" rel="noopener noreferrer"
+        <FileLink href={url} target="_blank" rel="noopener noreferrer"
           className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-gray-200 text-gray-500">
           <Eye className="h-3.5 w-3.5" />
-        </a>
+        </FileLink>
         {canDelete && (
           <button
             onClick={() => deleteMutation.mutate()}
@@ -897,14 +901,14 @@ function ClaimApprovalModal({ claimId, onClose }: { claimId: string; onClose: ()
                       <FileText size={16} className="text-gray-400 shrink-0" />
                       <span className="text-sm text-gray-700 truncate">{r.fileName}</span>
                     </div>
-                    <a
+                    <FileLink
                       href={`${API_BASE}${r.fileUrl}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 hover:bg-gray-200 rounded text-gray-600 shrink-0"
                     >
                       <Download size={16} />
-                    </a>
+                    </FileLink>
                   </div>
                 ))}
               </div>

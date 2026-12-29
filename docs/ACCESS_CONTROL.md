@@ -38,7 +38,7 @@ permissions are read — so a new module needs its defaults written there.
 
 | Group | Modules | Notes |
 |---|---|---|
-| Employee records | `EMP_PROFILE`, `EMP_DOCUMENTS`, `EMP_SALARY`, `EMP_BANK`, `EMP_LEAVES`, `EMP_PAYOUT` | One employee's data on their profile tabs. `EMP_DOCUMENTS` (documents, qualifications, certifications) and `EMP_BANK` are enforced by the API through `utils/employeeAccess.ts`: own record always; someone else's needs the matrix action **and** reach (HR: everyone; Dept Head: departments they head; custom role: its department list). For `EMPLOYEE` these rows mean "my own" and never extend to others |
+| Employee records | `EMP_PROFILE`, `EMP_DOCUMENTS`, `EMP_SALARY`, `EMP_BANK`, `EMP_LEAVES`, `EMP_PAYOUT` | One employee's data on their profile tabs. `EMP_DOCUMENTS` (documents, qualifications, certifications) and `EMP_BANK` are enforced by the API through `utils/employeeAccess.ts`: own record always; someone else's needs the matrix action **and** reach (HR: everyone; Dept Head: departments they head; custom role: its department list). For `EMPLOYEE` these rows mean "my own" and never extend to others. Same rule for `EMP_SALARY` (`/:id/salary-config`) and `EMP_PAYOUT` (`/:id/monthly-receivables`, `/:id/salary-slips`) |
 | Org-wide records | `EMP_ALL_LEAVES`, `EMP_ALL_CLAIMS` | Employees → Leaves / Claims browsers. View = list; Approve = decide |
 | Self-service | `LEAVES`, `CLAIMS`, `POLICIES`, `TRAINING` | Pages every employee uses |
 | MIS reports | `MIS_EMP_DIRECTORY`, `MIS_SALARY_STRUCT`, `MIS_SALARY_DISB`, `MIS_LEAVE_RECORDS`, `MIS_HOLIDAYS`, `MIS_CLAIMS` | One card each; the matrix is the **only** control (no role bypass) |
@@ -53,6 +53,15 @@ permissions are read — so a new module needs its defaults written there.
 `hasAnyPermission`, `requirePermission(module, action)` (route preHandler), `isCustomRole(role)`,
 academics helpers. The web reads the caller's grants from `GET /api/v1/roles/my-permissions`
 (`hooks/usePermissions.ts`; Super Admin short-circuits to allow-all and skips the call).
+
+### Uploaded files (`/uploads/*`)
+Rule in `apps/api/src/utils/fileAccess.ts`, applied by the handler in `server.ts`:
+- **Public:** profile photos (`photo_*`, `student_photo_*`, or any file that is someone's `photoUrl` — a passport photo doubles as the avatar). They sit in `<img>` tags, which can't send a token.
+- **Everything else needs a staff or student access token** (refresh tokens are refused) and is served `Cache-Control: private, no-store`.
+- **Personal files follow their record:** employee documents and qualification/certification certificates need `EMP_DOCUMENTS` view + reach; a leave's supporting document is also open to whoever has authority over that leave; claim receipts to the owner and anyone who can see all or review claims.
+- **Organisation material** (policies, announcements, task/assignment/feedback attachments): any staff member.
+- **Students** reach only assignment files, their own submissions and attachments in their own feedback threads.
+- The web never links to these directly: use `FileLink` / `openFile` / `useFileObjectUrl` from `apps/web/src/lib/files.tsx` (pass `who="student"` in the student portal).
 
 ### Things that are deliberately *not* in the matrix (Super Admin only)
 Administration → Notifications channel toggles, Reset to Defaults on the permission matrix, assigning

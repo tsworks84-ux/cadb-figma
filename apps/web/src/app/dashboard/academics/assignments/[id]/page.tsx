@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from "@/store/auth";
 import { format, parseISO } from "date-fns";
 import { fullName } from "@/lib/utils";
+import { FileLink } from "@/lib/files";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -159,10 +160,10 @@ function ReviewModal({
           {submission.attachmentUrl && (
             <div className="flex items-center gap-2 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2">
               <Paperclip className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-              <a href={submission.attachmentUrl} target="_blank" rel="noreferrer"
+              <FileLink href={submission.attachmentUrl} target="_blank" rel="noreferrer"
                 className="text-xs font-medium text-indigo-700 hover:underline truncate">
                 {submission.attachmentName ?? "View submission"}
-              </a>
+              </FileLink>
             </div>
           )}
 
@@ -257,10 +258,10 @@ function SubmissionRow({ sub, canEdit, onReview }: {
           </p>
         )}
         {sub.attachmentUrl && (
-          <a href={sub.attachmentUrl} target="_blank" rel="noreferrer"
+          <FileLink href={sub.attachmentUrl} target="_blank" rel="noreferrer"
             className="flex items-center gap-1 text-xs text-indigo-600 hover:underline mt-0.5">
             <Paperclip className="h-3 w-3" />{sub.attachmentName ?? "View file"}
-          </a>
+          </FileLink>
         )}
       </td>
       <td className="px-4 py-3 whitespace-nowrap">

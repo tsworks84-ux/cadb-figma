@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { studentApi } from "@/lib/studentApi";
 import { useStudentAuthStore } from "@/store/studentAuth";
 import { BookOpenCheck, Paperclip, Calendar } from "lucide-react";
+import { FileLink } from "@/lib/files";
 
 const ASSIGN_STYLE: Record<string, { bar: string; bg: string; text: string; border: string; label: string }> = {
   APPROVED:      { bar: "bg-green-500",  bg: "bg-green-50",  text: "text-green-700",  border: "border-green-200",  label: "Approved"     },
@@ -226,12 +227,12 @@ export default function StudentAssignmentsPage() {
                                   <span className="text-xs text-gray-400">{a.faculty.firstName} {a.faculty.lastName}</span>
                                 )}
                                 {a.attachmentUrl && (
-                                  <a href={a.attachmentUrl} target="_blank" rel="noreferrer"
+                                  <FileLink who="student" href={a.attachmentUrl} target="_blank" rel="noreferrer"
                                     className="flex items-center gap-1 text-xs text-teal-500 hover:text-teal-700 hover:underline font-medium"
                                     onClick={(e) => e.stopPropagation()}>
                                     <Paperclip className="h-3 w-3 shrink-0" />
                                     {a.attachmentName ?? "Attachment"}
-                                  </a>
+                                  </FileLink>
                                 )}
                               </div>
                               {a.topics && <p className="text-xs text-gray-400 truncate mt-0.5">{a.topics}</p>}

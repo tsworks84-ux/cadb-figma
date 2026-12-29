@@ -21,6 +21,7 @@ import { hasAcademicsAction } from "@/lib/academicsAccess";
 import { CurriculumPicker } from "../assessments/CurriculumPicker";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format, parseISO, startOfWeek, endOfWeek } from "date-fns";
+import { FileLink } from "@/lib/files";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -658,14 +659,14 @@ function AssignmentCard({
             </span>
           )}
           {a.attachmentUrl && (
-            <a
+            <FileLink
               href={a.attachmentUrl} target="_blank" rel="noreferrer"
               className="flex items-center gap-1 hover:underline"
               style={{ color: D.nav2 }}
             >
               <Paperclip className="h-3 w-3 shrink-0" />
               {a.attachmentName ?? "Attachment"}
-            </a>
+            </FileLink>
           )}
         </div>
         <div className="flex items-center gap-3 mt-1 text-[11px]" style={{ color: "#9aa3b4" }}>
