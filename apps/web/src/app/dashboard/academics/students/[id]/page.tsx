@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/auth";
 import { usePermissions } from "@/hooks/usePermissions";
-import { hasAcademicsAction } from "@/lib/academicsAccess";
+import { hasAcademicsAction, canViewAcademicsTab } from "@/lib/academicsAccess";
 import {
   ArrowLeft, User, ClipboardList, GraduationCap, CalendarCheck,
   BookOpenCheck, BarChart2, MessageSquare, Bell, FolderOpen,
@@ -16,7 +16,7 @@ import {
   BookOpen, Calendar, CreditCard, Building2, MapPin, Hash,
   ChevronDown, ChevronUp, CheckCircle2, Clock, AlertCircle, Plus,
   Users2, Banknote, Trash2, IndianRupee, Info, AlertTriangle, Pin, Loader2, Pencil, Paperclip,
-  Undo2,
+  Undo2, Lock,
 } from "lucide-react";
 import { formatDate, fullName } from "@/lib/utils";
 import { FileLink } from "@/lib/files";
@@ -465,7 +465,9 @@ const emptyRefundForm = () => ({
   referenceNumber: "", reason: "",
 });
 
-function AdmissionTab({ student, canEdit, onRefetch }: { student: any; canEdit: boolean; onRefetch: () => void }) {
+type FeeAccess = { view: boolean; create: boolean; edit: boolean; del: boolean };
+
+function AdmissionTab({ student, canEdit, fees, onRefetch }: { student: any; canEdit: boolean; fees: FeeAccess; onRefetch: () => void }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [showPayForm, setShowPayForm] = useState(false);
@@ -591,10 +593,13 @@ function AdmissionTab({ student, canEdit, onRefetch }: { student: any; canEdit: 
       academicYear:    form.academicYear     || undefined,
       gradeId:         form.gradeId          || undefined,
       courseId:        form.courseId         || undefined,
-      discountType:    form.discountType     || undefined,
     };
-    if (form.totalFee      !== "") payload.totalFee      = parseFloat(form.totalFee);
-    if (form.discountAmount !== "") payload.discountAmount = parseFloat(form.discountAmount);
+    // Fee fields are financial data (Student Fees); without that grant the API refuses them.
+    if (fees.edit) {
+      payload.discountType = form.discountType || undefined;
+      if (form.totalFee      !== "") payload.totalFee      = parseFloat(form.totalFee);
+      if (form.discountAmount !== "") payload.discountAmount = parseFloat(form.discountAmount);
+    }
     updateMut.mutate(payload);
   };
 
@@ -701,439 +706,448 @@ function AdmissionTab({ student, canEdit, onRefetch }: { student: any; canEdit: 
         </div>
       </SectionCard>
 
-      {/* Fee Summary */}
-      <div className={`grid grid-cols-2 gap-3 ${refunded > 0 ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
-        {[
-          { label: "Total Fee",   value: fmtCurrency(totalFee),   color: "border-blue-100  bg-blue-50  text-blue-700"  },
-          { label: refunded > 0 ? "Paid (net)" : "Paid", value: fmtCurrency(netPaid), color: "border-green-100 bg-green-50 text-green-700" },
-          ...(refunded > 0
-            ? [{ label: "Refunded", value: fmtCurrency(refunded), color: "border-rose-100 bg-rose-50 text-rose-700" }]
-            : []),
-          { label: "Discount",    value: fmtCurrency(discount),   color: "border-amber-100 bg-amber-50 text-amber-700" },
-          { label: "Balance Due", value: fmtCurrency(balanceDue), color: balanceDue > 0 ? "border-red-100 bg-red-50 text-red-700" : "border-green-100 bg-green-50 text-green-700" },
-        ].map(({ label, value, color }) => (
-          <div key={label} className={`rounded-xl border px-4 py-3 ${color}`}>
-            <p className="text-xs font-medium opacity-70">{label}</p>
-            <p className="text-lg font-bold mt-0.5">{value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Fee Settings (editable: total fee, discount) */}
-      {editing && (
-        <SectionCard title="Fee Configuration" icon={CreditCard}>
-          <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-3">
-            <FInput label="Total Fee" value={form.totalFee} onChange={(v) => set("totalFee", v)} type="number" disabled={false} />
-            <FSelect label="Discount Type" value={form.discountType} onChange={(v) => set("discountType", v)}>
-              <option value="">None</option>
-              <option value="AMOUNT">Amount (₹)</option>
-              <option value="PERCENTAGE">Percentage (%)</option>
-            </FSelect>
-            <FInput label="Discount Value" value={form.discountAmount} onChange={(v) => set("discountAmount", v)} type="number" disabled={false} />
-          </div>
-        </SectionCard>
-      )}
-
-      {/* Instalment Schedule */}
-      {instalments.length > 0 && (
-        <SectionCard title="Instalment Schedule" icon={Banknote} action={
-          canEdit ? (
-            <div className="flex items-center gap-2">
-              {editingInstalments ? (
-                <>
-                  <button onClick={addNewInstalRow}
-                    className="flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors border border-indigo-100">
-                    <Plus className="h-3 w-3" /> Add Instalment
-                  </button>
-                  <button onClick={() => { setEditingInstalments(false); setNewInstalRows([]); }}
-                    className="text-xs font-medium text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-colors border border-gray-200">
-                    Cancel
-                  </button>
-                  <button onClick={() => updateInstalmentMut.mutate()} disabled={updateInstalmentMut.isPending}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50">
-                    <Save className="h-3.5 w-3.5" /> {updateInstalmentMut.isPending ? "Saving…" : "Save Plan"}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button onClick={startEditInstalments}
-                    className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
-                    <Edit2 className="h-3.5 w-3.5" /> Edit Plan
-                  </button>
-                  <button onClick={() => { setPayForm(emptyPayForm()); setQuickPayInstalmentId(null); setShowPayForm(true); }}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors">
-                    <Plus className="h-3.5 w-3.5" /> Add Payment
-                  </button>
-                </>
-              )}
+      {fees.view ? (
+        <>
+        {/* Fee Summary */}
+        <div className={`grid grid-cols-2 gap-3 ${refunded > 0 ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
+          {[
+            { label: "Total Fee",   value: fmtCurrency(totalFee),   color: "border-blue-100  bg-blue-50  text-blue-700"  },
+            { label: refunded > 0 ? "Paid (net)" : "Paid", value: fmtCurrency(netPaid), color: "border-green-100 bg-green-50 text-green-700" },
+            ...(refunded > 0
+              ? [{ label: "Refunded", value: fmtCurrency(refunded), color: "border-rose-100 bg-rose-50 text-rose-700" }]
+              : []),
+            { label: "Discount",    value: fmtCurrency(discount),   color: "border-amber-100 bg-amber-50 text-amber-700" },
+            { label: "Balance Due", value: fmtCurrency(balanceDue), color: balanceDue > 0 ? "border-red-100 bg-red-50 text-red-700" : "border-green-100 bg-green-50 text-green-700" },
+          ].map(({ label, value, color }) => (
+            <div key={label} className={`rounded-xl border px-4 py-3 ${color}`}>
+              <p className="text-xs font-medium opacity-70">{label}</p>
+              <p className="text-lg font-bold mt-0.5">{value}</p>
             </div>
+          ))}
+        </div>
+
+        {/* Fee Settings (editable: total fee, discount) */}
+        {editing && fees.edit && (
+          <SectionCard title="Fee Configuration" icon={CreditCard}>
+            <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-3">
+              <FInput label="Total Fee" value={form.totalFee} onChange={(v) => set("totalFee", v)} type="number" disabled={false} />
+              <FSelect label="Discount Type" value={form.discountType} onChange={(v) => set("discountType", v)}>
+                <option value="">None</option>
+                <option value="AMOUNT">Amount (₹)</option>
+                <option value="PERCENTAGE">Percentage (%)</option>
+              </FSelect>
+              <FInput label="Discount Value" value={form.discountAmount} onChange={(v) => set("discountAmount", v)} type="number" disabled={false} />
+            </div>
+          </SectionCard>
+        )}
+
+        {/* Instalment Schedule */}
+        {instalments.length > 0 && (
+          <SectionCard title="Instalment Schedule" icon={Banknote} action={
+            fees.edit ? (
+              <div className="flex items-center gap-2">
+                {editingInstalments ? (
+                  <>
+                    <button onClick={addNewInstalRow}
+                      className="flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors border border-indigo-100">
+                      <Plus className="h-3 w-3" /> Add Instalment
+                    </button>
+                    <button onClick={() => { setEditingInstalments(false); setNewInstalRows([]); }}
+                      className="text-xs font-medium text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-colors border border-gray-200">
+                      Cancel
+                    </button>
+                    <button onClick={() => updateInstalmentMut.mutate()} disabled={updateInstalmentMut.isPending}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50">
+                      <Save className="h-3.5 w-3.5" /> {updateInstalmentMut.isPending ? "Saving…" : "Save Plan"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={startEditInstalments}
+                      className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
+                      <Edit2 className="h-3.5 w-3.5" /> Edit Plan
+                    </button>
+                    <button onClick={() => { setPayForm(emptyPayForm()); setQuickPayInstalmentId(null); setShowPayForm(true); }}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors">
+                      <Plus className="h-3.5 w-3.5" /> Add Payment
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : null
+          }>
+            {/* Sum warning when editing */}
+            {editingInstalments && (() => {
+              const editTotal = Object.values(instalEdits).reduce((s, v) => s + (parseFloat(v.amount) || 0), 0)
+                + newInstalRows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
+              const netFee = Math.max(0, totalFee - discount);
+              return Math.abs(editTotal - netFee) > 0.5 && netFee > 0 ? (
+                <div className="mb-3 rounded-lg bg-amber-50 border border-amber-100 px-4 py-2.5 text-xs text-amber-700 font-medium">
+                  Instalments total {fmtCurrency(editTotal)} — net fee is {fmtCurrency(netFee)}. Amounts don&apos;t match.
+                </div>
+              ) : null;
+            })()}
+
+            <div className="divide-y divide-gray-50">
+              {instalments.map((ins: any) => {
+                const isOverdue = !ins.isPaid && ins.dueDate && new Date(ins.dueDate) < new Date();
+                const ed = instalEdits[ins.id];
+                return (
+                  <div key={ins.id} className="py-3">
+                    {editingInstalments && ed ? (
+                      /* Editable row */
+                      <div className="flex items-center gap-3">
+                        <span className="h-7 w-7 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold shrink-0">
+                          {ins.instalmentNo}
+                        </span>
+                        <input
+                          className="flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
+                          placeholder="Label"
+                          value={ed.label}
+                          onChange={(e) => setInstalEdits((p) => ({ ...p, [ins.id]: { ...p[ins.id], label: e.target.value } }))}
+                        />
+                        <input
+                          type="date" max="2099-12-31" min="1900-01-01"
+                          className="rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
+                          value={ed.dueDate}
+                          onChange={(e) => setInstalEdits((p) => ({ ...p, [ins.id]: { ...p[ins.id], dueDate: e.target.value } }))}
+                        />
+                        <input
+                          type="number" min="0"
+                          className="w-28 rounded-lg border border-gray-200 px-2 py-1.5 text-sm font-semibold focus:border-indigo-400 focus:outline-none text-right"
+                          value={ed.amount}
+                          onChange={(e) => setInstalEdits((p) => ({ ...p, [ins.id]: { ...p[ins.id], amount: e.target.value } }))}
+                        />
+                        {ins.isPaid
+                          ? <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 border border-green-100 rounded-full px-2.5 py-1 shrink-0"><CheckCircle2 className="h-3 w-3" /> Paid</span>
+                          : <span className="text-xs text-gray-400 shrink-0">Pending</span>
+                        }
+                      </div>
+                    ) : (
+                      /* Read-only row */
+                      <div className="flex items-center gap-3">
+                        <span className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${ins.isPaid ? "bg-green-100 text-green-700" : isOverdue ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-500"}`}>
+                          {ins.instalmentNo}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold text-gray-800">{ins.label ?? `Instalment ${ins.instalmentNo}`}</p>
+                          {ins.dueDate && <p className="text-xs text-gray-400">Due: {fmt(ins.dueDate)}</p>}
+                        </div>
+                        <span className="text-sm font-bold text-gray-700 shrink-0">{fmtCurrency(ins.amount)}</span>
+                        {ins.isPaid ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 border border-green-100 rounded-full px-2.5 py-1">
+                            <CheckCircle2 className="h-3 w-3" /> Paid
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <span className={`inline-flex items-center gap-1 text-xs font-medium rounded-full px-2.5 py-1 ${isOverdue ? "text-red-600 bg-red-50 border border-red-100" : "text-amber-600 bg-amber-50 border border-amber-100"}`}>
+                              {isOverdue ? <><AlertCircle className="h-3 w-3" /> Overdue</> : <><Clock className="h-3 w-3" /> Pending</>}
+                            </span>
+                            {fees.create && (
+                              <button onClick={() => openQuickPay(ins)}
+                                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 rounded-full px-2.5 py-1 transition-colors">
+                                Record Payment
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {/* Payment records for this instalment */}
+                    {ins.isPaid && ins.paidAt && (
+                      <p className="text-xs text-gray-400 mt-1 ml-10">
+                        Paid {fmt(ins.paidAt)}{ins.paidAmount ? ` · ${fmtCurrency(ins.paidAmount)}` : ""}{ins.paymentMode ? ` · ${ins.paymentMode}` : ""}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* New instalment rows (edit mode only) */}
+              {editingInstalments && newInstalRows.map((row, idx) => (
+                <div key={row.tempId} className="py-3 flex items-center gap-3 border-t border-dashed border-indigo-200 bg-indigo-50/30 rounded-lg px-2">
+                  <span className="h-7 w-7 rounded-full bg-indigo-200 text-indigo-700 flex items-center justify-center text-xs font-bold shrink-0">
+                    {(instalments.length) + idx + 1}
+                  </span>
+                  <input
+                    className="flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
+                    placeholder="Label"
+                    value={row.label}
+                    onChange={(e) => setNewInstalRows((p) => p.map((r, i) => i === idx ? { ...r, label: e.target.value } : r))}
+                  />
+                  <input
+                    type="date" max="2099-12-31" min="1900-01-01"
+                    className="rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
+                    value={row.dueDate}
+                    onChange={(e) => setNewInstalRows((p) => p.map((r, i) => i === idx ? { ...r, dueDate: e.target.value } : r))}
+                  />
+                  <input
+                    type="number" min="0"
+                    placeholder="Amount"
+                    className="w-28 rounded-lg border border-gray-200 px-2 py-1.5 text-sm font-semibold focus:border-indigo-400 focus:outline-none text-right"
+                    value={row.amount}
+                    onChange={(e) => setNewInstalRows((p) => p.map((r, i) => i === idx ? { ...r, amount: e.target.value } : r))}
+                  />
+                  <button onClick={() => setNewInstalRows((p) => p.filter((_, i) => i !== idx))}
+                    className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+        )}
+
+        {/* Payment History */}
+        <SectionCard title="Payment History" icon={IndianRupee} action={
+          fees.create && instalments.length === 0 ? (
+            <button onClick={() => { setPayForm(emptyPayForm()); setShowPayForm(true); }}
+              className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors">
+              <Plus className="h-3.5 w-3.5" /> Add Payment
+            </button>
+          ) : fees.create && instalments.length > 0 ? (
+            <button onClick={() => { setPayForm(emptyPayForm()); setShowPayForm(true); }}
+              className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
+              <Plus className="h-3.5 w-3.5" /> Add Payment
+            </button>
           ) : null
         }>
-          {/* Sum warning when editing */}
-          {editingInstalments && (() => {
-            const editTotal = Object.values(instalEdits).reduce((s, v) => s + (parseFloat(v.amount) || 0), 0)
-              + newInstalRows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
-            const netFee = Math.max(0, totalFee - discount);
-            return Math.abs(editTotal - netFee) > 0.5 && netFee > 0 ? (
-              <div className="mb-3 rounded-lg bg-amber-50 border border-amber-100 px-4 py-2.5 text-xs text-amber-700 font-medium">
-                Instalments total {fmtCurrency(editTotal)} — net fee is {fmtCurrency(netFee)}. Amounts don&apos;t match.
-              </div>
-            ) : null;
-          })()}
 
-          <div className="divide-y divide-gray-50">
-            {instalments.map((ins: any) => {
-              const isOverdue = !ins.isPaid && ins.dueDate && new Date(ins.dueDate) < new Date();
-              const ed = instalEdits[ins.id];
-              return (
-                <div key={ins.id} className="py-3">
-                  {editingInstalments && ed ? (
-                    /* Editable row */
-                    <div className="flex items-center gap-3">
-                      <span className="h-7 w-7 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold shrink-0">
-                        {ins.instalmentNo}
-                      </span>
-                      <input
-                        className="flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
-                        placeholder="Label"
-                        value={ed.label}
-                        onChange={(e) => setInstalEdits((p) => ({ ...p, [ins.id]: { ...p[ins.id], label: e.target.value } }))}
-                      />
-                      <input
-                        type="date" max="2099-12-31" min="1900-01-01"
-                        className="rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
-                        value={ed.dueDate}
-                        onChange={(e) => setInstalEdits((p) => ({ ...p, [ins.id]: { ...p[ins.id], dueDate: e.target.value } }))}
-                      />
-                      <input
-                        type="number" min="0"
-                        className="w-28 rounded-lg border border-gray-200 px-2 py-1.5 text-sm font-semibold focus:border-indigo-400 focus:outline-none text-right"
-                        value={ed.amount}
-                        onChange={(e) => setInstalEdits((p) => ({ ...p, [ins.id]: { ...p[ins.id], amount: e.target.value } }))}
-                      />
-                      {ins.isPaid
-                        ? <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 border border-green-100 rounded-full px-2.5 py-1 shrink-0"><CheckCircle2 className="h-3 w-3" /> Paid</span>
-                        : <span className="text-xs text-gray-400 shrink-0">Pending</span>
-                      }
+          {/* Add Payment inline form */}
+          {showPayForm && (
+            <div className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+              <p className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-3">
+                {quickPayInstalmentId ? `Record Payment — ${instalments.find(i => i.id === quickPayInstalmentId)?.label ?? "Instalment"}` : "New Payment Entry"}
+              </p>
+              {(() => {
+                const payAmt = parseFloat(payForm.amount || "0");
+                const req = payAmt > 0;
+                return (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 mb-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">Amount (₹) *</label>
+                      <input type="number" min="0" placeholder="0.00" value={payForm.amount} onChange={(e) => setPay("amount", e.target.value)} className={inputCls} />
                     </div>
-                  ) : (
-                    /* Read-only row */
-                    <div className="flex items-center gap-3">
-                      <span className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${ins.isPaid ? "bg-green-100 text-green-700" : isOverdue ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-500"}`}>
-                        {ins.instalmentNo}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-gray-800">{ins.label ?? `Instalment ${ins.instalmentNo}`}</p>
-                        {ins.dueDate && <p className="text-xs text-gray-400">Due: {fmt(ins.dueDate)}</p>}
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Payment Mode {req && <span className="text-amber-500">*</span>}
+                      </label>
+                      <select value={payForm.paymentMode} onChange={(e) => setPay("paymentMode", e.target.value)}
+                        className={`${inputCls}${req && !payForm.paymentMode ? " border-amber-300" : ""}`}>
+                        <option value="">Select mode</option>
+                        {PAYMENT_MODES.map(m => <option key={m}>{m}</option>)}
+                      </select>
+                      {req && !payForm.paymentMode && <p className="text-xs text-amber-600 mt-1">Required</p>}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Payment Date {req && <span className="text-amber-500">*</span>}
+                      </label>
+                      <input type="date" max="2099-12-31" min="1900-01-01" value={payForm.paymentDate} onChange={(e) => setPay("paymentDate", e.target.value)}
+                        className={`${inputCls}${req && !payForm.paymentDate ? " border-amber-300" : ""}`} />
+                      {req && !payForm.paymentDate && <p className="text-xs text-amber-600 mt-1">Required</p>}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">
+                        Receipt / Ref No. {req && <span className="text-amber-500">*</span>}
+                      </label>
+                      <input type="text" placeholder={req ? "Required" : "Optional"} value={payForm.receiptNumber} onChange={(e) => setPay("receiptNumber", e.target.value)}
+                        className={`${inputCls}${req && !payForm.receiptNumber ? " border-amber-300" : ""}`} />
+                      {req && !payForm.receiptNumber && <p className="text-xs text-amber-600 mt-1">Required</p>}
+                    </div>
+                    {instalments.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-medium text-gray-500 mb-1">Link to Instalment</label>
+                        <select value={payForm.instalmentId} onChange={(e) => setPay("instalmentId", e.target.value)} className={inputCls}>
+                          <option value="">None (general payment)</option>
+                          {instalments.filter(i => !i.isPaid).map((i: any) => (
+                            <option key={i.id} value={i.id}>{i.label ?? `Instalment ${i.instalmentNo}`} — {fmtCurrency(i.amount)}</option>
+                          ))}
+                        </select>
                       </div>
-                      <span className="text-sm font-bold text-gray-700 shrink-0">{fmtCurrency(ins.amount)}</span>
-                      {ins.isPaid ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 border border-green-100 rounded-full px-2.5 py-1">
-                          <CheckCircle2 className="h-3 w-3" /> Paid
-                        </span>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className={`inline-flex items-center gap-1 text-xs font-medium rounded-full px-2.5 py-1 ${isOverdue ? "text-red-600 bg-red-50 border border-red-100" : "text-amber-600 bg-amber-50 border border-amber-100"}`}>
-                            {isOverdue ? <><AlertCircle className="h-3 w-3" /> Overdue</> : <><Clock className="h-3 w-3" /> Pending</>}
-                          </span>
-                          {canEdit && (
-                            <button onClick={() => openQuickPay(ins)}
-                              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 rounded-full px-2.5 py-1 transition-colors">
-                              Record Payment
-                            </button>
-                          )}
-                        </div>
-                      )}
+                    )}
+                    <div className={instalments.length > 0 ? "" : "sm:col-span-2"}>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">Note</label>
+                      <input type="text" placeholder="Optional" value={payForm.note} onChange={(e) => setPay("note", e.target.value)} className={inputCls} />
                     </div>
-                  )}
-                  {/* Payment records for this instalment */}
-                  {ins.isPaid && ins.paidAt && (
-                    <p className="text-xs text-gray-400 mt-1 ml-10">
-                      Paid {fmt(ins.paidAt)}{ins.paidAmount ? ` · ${fmtCurrency(ins.paidAmount)}` : ""}{ins.paymentMode ? ` · ${ins.paymentMode}` : ""}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-
-            {/* New instalment rows (edit mode only) */}
-            {editingInstalments && newInstalRows.map((row, idx) => (
-              <div key={row.tempId} className="py-3 flex items-center gap-3 border-t border-dashed border-indigo-200 bg-indigo-50/30 rounded-lg px-2">
-                <span className="h-7 w-7 rounded-full bg-indigo-200 text-indigo-700 flex items-center justify-center text-xs font-bold shrink-0">
-                  {(instalments.length) + idx + 1}
-                </span>
-                <input
-                  className="flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
-                  placeholder="Label"
-                  value={row.label}
-                  onChange={(e) => setNewInstalRows((p) => p.map((r, i) => i === idx ? { ...r, label: e.target.value } : r))}
-                />
-                <input
-                  type="date" max="2099-12-31" min="1900-01-01"
-                  className="rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-indigo-400 focus:outline-none"
-                  value={row.dueDate}
-                  onChange={(e) => setNewInstalRows((p) => p.map((r, i) => i === idx ? { ...r, dueDate: e.target.value } : r))}
-                />
-                <input
-                  type="number" min="0"
-                  placeholder="Amount"
-                  className="w-28 rounded-lg border border-gray-200 px-2 py-1.5 text-sm font-semibold focus:border-indigo-400 focus:outline-none text-right"
-                  value={row.amount}
-                  onChange={(e) => setNewInstalRows((p) => p.map((r, i) => i === idx ? { ...r, amount: e.target.value } : r))}
-                />
-                <button onClick={() => setNewInstalRows((p) => p.filter((_, i) => i !== idx))}
-                  className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
-                  <X className="h-3.5 w-3.5" />
+                  </div>
+                );
+              })()}
+              <div className="flex items-center gap-2 justify-end">
+                <button onClick={() => { setShowPayForm(false); setPayForm(emptyPayForm()); setQuickPayInstalmentId(null); }}
+                  className="text-xs font-medium text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-lg hover:bg-white transition-colors border border-transparent hover:border-gray-200">
+                  Cancel
+                </button>
+                <button onClick={handleAddPayment} disabled={addPaymentMut.isPending}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-1.5 rounded-lg transition-colors disabled:opacity-50">
+                  <Save className="h-3.5 w-3.5" /> {addPaymentMut.isPending ? "Saving…" : "Save Payment"}
                 </button>
               </div>
-            ))}
-          </div>
-        </SectionCard>
-      )}
+            </div>
+          )}
 
-      {/* Payment History */}
-      <SectionCard title="Payment History" icon={IndianRupee} action={
-        canEdit && instalments.length === 0 ? (
-          <button onClick={() => { setPayForm(emptyPayForm()); setShowPayForm(true); }}
-            className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors">
-            <Plus className="h-3.5 w-3.5" /> Add Payment
-          </button>
-        ) : canEdit && instalments.length > 0 ? (
-          <button onClick={() => { setPayForm(emptyPayForm()); setShowPayForm(true); }}
-            className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
-            <Plus className="h-3.5 w-3.5" /> Add Payment
-          </button>
-        ) : null
-      }>
-
-        {/* Add Payment inline form */}
-        {showPayForm && (
-          <div className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
-            <p className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-3">
-              {quickPayInstalmentId ? `Record Payment — ${instalments.find(i => i.id === quickPayInstalmentId)?.label ?? "Instalment"}` : "New Payment Entry"}
-            </p>
-            {(() => {
-              const payAmt = parseFloat(payForm.amount || "0");
-              const req = payAmt > 0;
-              return (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 mb-3">
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">Amount (₹) *</label>
-                    <input type="number" min="0" placeholder="0.00" value={payForm.amount} onChange={(e) => setPay("amount", e.target.value)} className={inputCls} />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">
-                      Payment Mode {req && <span className="text-amber-500">*</span>}
-                    </label>
-                    <select value={payForm.paymentMode} onChange={(e) => setPay("paymentMode", e.target.value)}
-                      className={`${inputCls}${req && !payForm.paymentMode ? " border-amber-300" : ""}`}>
-                      <option value="">Select mode</option>
-                      {PAYMENT_MODES.map(m => <option key={m}>{m}</option>)}
-                    </select>
-                    {req && !payForm.paymentMode && <p className="text-xs text-amber-600 mt-1">Required</p>}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">
-                      Payment Date {req && <span className="text-amber-500">*</span>}
-                    </label>
-                    <input type="date" max="2099-12-31" min="1900-01-01" value={payForm.paymentDate} onChange={(e) => setPay("paymentDate", e.target.value)}
-                      className={`${inputCls}${req && !payForm.paymentDate ? " border-amber-300" : ""}`} />
-                    {req && !payForm.paymentDate && <p className="text-xs text-amber-600 mt-1">Required</p>}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">
-                      Receipt / Ref No. {req && <span className="text-amber-500">*</span>}
-                    </label>
-                    <input type="text" placeholder={req ? "Required" : "Optional"} value={payForm.receiptNumber} onChange={(e) => setPay("receiptNumber", e.target.value)}
-                      className={`${inputCls}${req && !payForm.receiptNumber ? " border-amber-300" : ""}`} />
-                    {req && !payForm.receiptNumber && <p className="text-xs text-amber-600 mt-1">Required</p>}
-                  </div>
-                  {instalments.length > 0 && (
-                    <div>
-                      <label className="block text-xs font-medium text-gray-500 mb-1">Link to Instalment</label>
-                      <select value={payForm.instalmentId} onChange={(e) => setPay("instalmentId", e.target.value)} className={inputCls}>
-                        <option value="">None (general payment)</option>
-                        {instalments.filter(i => !i.isPaid).map((i: any) => (
-                          <option key={i.id} value={i.id}>{i.label ?? `Instalment ${i.instalmentNo}`} — {fmtCurrency(i.amount)}</option>
-                        ))}
-                      </select>
+          {/* Log list */}
+          {paymentLogs.length === 0 && !showPayForm ? (
+            <div className="text-center py-8">
+              <IndianRupee className="h-8 w-8 text-gray-200 mx-auto mb-2" />
+              <p className="text-sm text-gray-400">No payments recorded yet.</p>
+              {fees.create && <p className="text-xs text-gray-400 mt-1">Click "Add Payment" to log the first payment.</p>}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {paymentLogs.map((log: any) => (
+                <div key={log.id} className="flex items-start justify-between gap-3 py-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="h-8 w-8 rounded-full bg-green-50 border border-green-100 flex items-center justify-center shrink-0 mt-0.5">
+                      <IndianRupee className="h-3.5 w-3.5 text-green-600" />
                     </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-green-700">{fmtCurrency(log.amount)}</span>
+                        {log.paymentMode && <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">{log.paymentMode}</span>}
+                        {log.instalment && (
+                          <span className="text-xs bg-indigo-50 text-indigo-600 rounded-full px-2 py-0.5 border border-indigo-100">
+                            {log.instalment.label ?? `Instalment ${log.instalment.instalmentNo}`}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        {log.paymentDate ? fmt(log.paymentDate) : fmt(log.createdAt)}
+                        {log.receiptNumber && <> · Receipt: {log.receiptNumber}</>}
+                        {log.note && <> · {log.note}</>}
+                      </p>
+                    </div>
+                  </div>
+                  {fees.del && (
+                    <button onClick={() => { if (confirm("Remove this payment entry?")) deletePaymentMut.mutate(log.id); }}
+                      className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   )}
-                  <div className={instalments.length > 0 ? "" : "sm:col-span-2"}>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">Note</label>
-                    <input type="text" placeholder="Optional" value={payForm.note} onChange={(e) => setPay("note", e.target.value)} className={inputCls} />
-                  </div>
                 </div>
-              );
-            })()}
-            <div className="flex items-center gap-2 justify-end">
-              <button onClick={() => { setShowPayForm(false); setPayForm(emptyPayForm()); setQuickPayInstalmentId(null); }}
-                className="text-xs font-medium text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-lg hover:bg-white transition-colors border border-transparent hover:border-gray-200">
-                Cancel
-              </button>
-              <button onClick={handleAddPayment} disabled={addPaymentMut.isPending}
-                className="flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-1.5 rounded-lg transition-colors disabled:opacity-50">
-                <Save className="h-3.5 w-3.5" /> {addPaymentMut.isPending ? "Saving…" : "Save Payment"}
-              </button>
+              ))}
             </div>
-          </div>
-        )}
+          )}
+        </SectionCard>
 
-        {/* Log list */}
-        {paymentLogs.length === 0 && !showPayForm ? (
-          <div className="text-center py-8">
-            <IndianRupee className="h-8 w-8 text-gray-200 mx-auto mb-2" />
-            <p className="text-sm text-gray-400">No payments recorded yet.</p>
-            {canEdit && <p className="text-xs text-gray-400 mt-1">Click "Add Payment" to log the first payment.</p>}
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {paymentLogs.map((log: any) => (
-              <div key={log.id} className="flex items-start justify-between gap-3 py-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="h-8 w-8 rounded-full bg-green-50 border border-green-100 flex items-center justify-center shrink-0 mt-0.5">
-                    <IndianRupee className="h-3.5 w-3.5 text-green-600" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-green-700">{fmtCurrency(log.amount)}</span>
-                      {log.paymentMode && <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">{log.paymentMode}</span>}
-                      {log.instalment && (
-                        <span className="text-xs bg-indigo-50 text-indigo-600 rounded-full px-2 py-0.5 border border-indigo-100">
-                          {log.instalment.label ?? `Instalment ${log.instalment.instalmentNo}`}
-                        </span>
-                      )}
+        {/* Refunds — money handed back, usually after a cancelled admission */}
+        <SectionCard title="Refunds" icon={Undo2} action={
+          fees.create ? (
+            <button onClick={() => { setRefundForm(emptyRefundForm()); setShowRefundForm(true); }}
+              disabled={refundable <= 0}
+              title={refundable <= 0 ? "Nothing has been paid that could be refunded" : undefined}
+              className="flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:text-rose-700 px-3 py-1.5 rounded-lg hover:bg-rose-50 transition-colors disabled:opacity-40 disabled:hover:bg-transparent">
+              <Plus className="h-3.5 w-3.5" /> Add Refund
+            </button>
+          ) : null
+        }>
+
+          {/* Add Refund inline form */}
+          {showRefundForm && (
+            <div className="mb-5 rounded-xl border border-rose-100 bg-rose-50 p-4">
+              <p className="text-xs font-bold text-rose-600 uppercase tracking-wider mb-1">New Refund Entry</p>
+              <p className="text-xs text-rose-500/80 mb-3">
+                Up to {fmtCurrency(refundable)} can be refunded — the balance of what this student has paid.
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 mb-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Refund Amount (₹) *</label>
+                  <input type="number" min="0" max={refundable} placeholder="0.00" value={refundForm.amount}
+                    onChange={(e) => setRefund("amount", e.target.value)}
+                    className={`${inputCls}${parseFloat(refundForm.amount || "0") > refundable ? " border-amber-300" : ""}`} />
+                  {parseFloat(refundForm.amount || "0") > refundable && (
+                    <p className="text-xs text-amber-600 mt-1">Exceeds {fmtCurrency(refundable)}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">
+                    Refund Mode <span className="text-amber-500">*</span>
+                  </label>
+                  <select value={refundForm.refundMode} onChange={(e) => setRefund("refundMode", e.target.value)}
+                    className={`${inputCls}${!refundForm.refundMode ? " border-amber-300" : ""}`}>
+                    <option value="">Select mode</option>
+                    {REFUND_MODES.map(m => <option key={m}>{m}</option>)}
+                  </select>
+                  {!refundForm.refundMode && <p className="text-xs text-amber-600 mt-1">Required</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">
+                    Refund Date <span className="text-amber-500">*</span>
+                  </label>
+                  <input type="date" max="2099-12-31" min="1900-01-01" value={refundForm.refundDate}
+                    onChange={(e) => setRefund("refundDate", e.target.value)}
+                    className={`${inputCls}${!refundForm.refundDate ? " border-amber-300" : ""}`} />
+                  {!refundForm.refundDate && <p className="text-xs text-amber-600 mt-1">Required</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Reference No.</label>
+                  <input type="text" placeholder="Optional" value={refundForm.referenceNumber}
+                    onChange={(e) => setRefund("referenceNumber", e.target.value)} className={inputCls} />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Reason</label>
+                  <input type="text" placeholder="e.g. Admission cancelled" value={refundForm.reason}
+                    onChange={(e) => setRefund("reason", e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 justify-end">
+                <button onClick={() => { setShowRefundForm(false); setRefundForm(emptyRefundForm()); }}
+                  className="text-xs font-medium text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-lg hover:bg-white transition-colors border border-transparent hover:border-gray-200">
+                  Cancel
+                </button>
+                <button onClick={handleAddRefund} disabled={addRefundMut.isPending}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 px-4 py-1.5 rounded-lg transition-colors disabled:opacity-50">
+                  <Save className="h-3.5 w-3.5" /> {addRefundMut.isPending ? "Saving…" : "Save Refund"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Refund list */}
+          {refunds.length === 0 && !showRefundForm ? (
+            <div className="text-center py-8">
+              <Undo2 className="h-8 w-8 text-gray-200 mx-auto mb-2" />
+              <p className="text-sm text-gray-400">No refunds recorded.</p>
+              {fees.create && refundable > 0 && <p className="text-xs text-gray-400 mt-1">Use &ldquo;Add Refund&rdquo; when fee is paid back to the student.</p>}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {refunds.map((r: any) => (
+                <div key={r.id} className="flex items-start justify-between gap-3 py-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="h-8 w-8 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
+                      <Undo2 className="h-3.5 w-3.5 text-rose-600" />
                     </div>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      {log.paymentDate ? fmt(log.paymentDate) : fmt(log.createdAt)}
-                      {log.receiptNumber && <> · Receipt: {log.receiptNumber}</>}
-                      {log.note && <> · {log.note}</>}
-                    </p>
-                  </div>
-                </div>
-                {canEdit && (
-                  <button onClick={() => { if (confirm("Remove this payment entry?")) deletePaymentMut.mutate(log.id); }}
-                    className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </SectionCard>
-
-      {/* Refunds — money handed back, usually after a cancelled admission */}
-      <SectionCard title="Refunds" icon={Undo2} action={
-        canEdit ? (
-          <button onClick={() => { setRefundForm(emptyRefundForm()); setShowRefundForm(true); }}
-            disabled={refundable <= 0}
-            title={refundable <= 0 ? "Nothing has been paid that could be refunded" : undefined}
-            className="flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:text-rose-700 px-3 py-1.5 rounded-lg hover:bg-rose-50 transition-colors disabled:opacity-40 disabled:hover:bg-transparent">
-            <Plus className="h-3.5 w-3.5" /> Add Refund
-          </button>
-        ) : null
-      }>
-
-        {/* Add Refund inline form */}
-        {showRefundForm && (
-          <div className="mb-5 rounded-xl border border-rose-100 bg-rose-50 p-4">
-            <p className="text-xs font-bold text-rose-600 uppercase tracking-wider mb-1">New Refund Entry</p>
-            <p className="text-xs text-rose-500/80 mb-3">
-              Up to {fmtCurrency(refundable)} can be refunded — the balance of what this student has paid.
-            </p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 mb-3">
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Refund Amount (₹) *</label>
-                <input type="number" min="0" max={refundable} placeholder="0.00" value={refundForm.amount}
-                  onChange={(e) => setRefund("amount", e.target.value)}
-                  className={`${inputCls}${parseFloat(refundForm.amount || "0") > refundable ? " border-amber-300" : ""}`} />
-                {parseFloat(refundForm.amount || "0") > refundable && (
-                  <p className="text-xs text-amber-600 mt-1">Exceeds {fmtCurrency(refundable)}</p>
-                )}
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">
-                  Refund Mode <span className="text-amber-500">*</span>
-                </label>
-                <select value={refundForm.refundMode} onChange={(e) => setRefund("refundMode", e.target.value)}
-                  className={`${inputCls}${!refundForm.refundMode ? " border-amber-300" : ""}`}>
-                  <option value="">Select mode</option>
-                  {REFUND_MODES.map(m => <option key={m}>{m}</option>)}
-                </select>
-                {!refundForm.refundMode && <p className="text-xs text-amber-600 mt-1">Required</p>}
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">
-                  Refund Date <span className="text-amber-500">*</span>
-                </label>
-                <input type="date" max="2099-12-31" min="1900-01-01" value={refundForm.refundDate}
-                  onChange={(e) => setRefund("refundDate", e.target.value)}
-                  className={`${inputCls}${!refundForm.refundDate ? " border-amber-300" : ""}`} />
-                {!refundForm.refundDate && <p className="text-xs text-amber-600 mt-1">Required</p>}
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Reference No.</label>
-                <input type="text" placeholder="Optional" value={refundForm.referenceNumber}
-                  onChange={(e) => setRefund("referenceNumber", e.target.value)} className={inputCls} />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-gray-500 mb-1">Reason</label>
-                <input type="text" placeholder="e.g. Admission cancelled" value={refundForm.reason}
-                  onChange={(e) => setRefund("reason", e.target.value)} className={inputCls} />
-              </div>
-            </div>
-            <div className="flex items-center gap-2 justify-end">
-              <button onClick={() => { setShowRefundForm(false); setRefundForm(emptyRefundForm()); }}
-                className="text-xs font-medium text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-lg hover:bg-white transition-colors border border-transparent hover:border-gray-200">
-                Cancel
-              </button>
-              <button onClick={handleAddRefund} disabled={addRefundMut.isPending}
-                className="flex items-center gap-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 px-4 py-1.5 rounded-lg transition-colors disabled:opacity-50">
-                <Save className="h-3.5 w-3.5" /> {addRefundMut.isPending ? "Saving…" : "Save Refund"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Refund list */}
-        {refunds.length === 0 && !showRefundForm ? (
-          <div className="text-center py-8">
-            <Undo2 className="h-8 w-8 text-gray-200 mx-auto mb-2" />
-            <p className="text-sm text-gray-400">No refunds recorded.</p>
-            {canEdit && refundable > 0 && <p className="text-xs text-gray-400 mt-1">Use &ldquo;Add Refund&rdquo; when fee is paid back to the student.</p>}
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {refunds.map((r: any) => (
-              <div key={r.id} className="flex items-start justify-between gap-3 py-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="h-8 w-8 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                    <Undo2 className="h-3.5 w-3.5 text-rose-600" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-rose-700">− {fmtCurrency(r.amount)}</span>
-                      {r.refundMode && <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">{r.refundMode}</span>}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-rose-700">− {fmtCurrency(r.amount)}</span>
+                        {r.refundMode && <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">{r.refundMode}</span>}
+                      </div>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        {r.refundDate ? fmt(r.refundDate) : fmt(r.createdAt)}
+                        {r.referenceNumber && <> · Ref: {r.referenceNumber}</>}
+                        {r.reason && <> · {r.reason}</>}
+                      </p>
                     </div>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      {r.refundDate ? fmt(r.refundDate) : fmt(r.createdAt)}
-                      {r.referenceNumber && <> · Ref: {r.referenceNumber}</>}
-                      {r.reason && <> · {r.reason}</>}
-                    </p>
                   </div>
+                  {fees.del && (
+                    <button onClick={() => { if (confirm("Remove this refund entry?")) deleteRefundMut.mutate(r.id); }}
+                      className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-                {canEdit && (
-                  <button onClick={() => { if (confirm("Remove this refund entry?")) deleteRefundMut.mutate(r.id); }}
-                    className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </SectionCard>
+              ))}
+            </div>
+          )}
+        </SectionCard>
+        </>
+      ) : (
+        <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-500">
+          <Lock className="h-4 w-4 shrink-0 text-gray-400" />
+          Fee details are restricted. Ask the Super Admin for Student Fees access.
+        </div>
+      )}
     </div>
   );
 }
@@ -3032,6 +3046,13 @@ export default function StudentDetailPage() {
   // Matrix-driven, exactly like the API: only SUPER_ADMIN bypasses it. HR_ADMIN
   // used to be hard-coded here, which showed edit controls the API then rejected.
   const canEdit = hasAcademicsAction(user?.role, permissions, "STU_PROFILE", "canEdit");
+  // Student Fees is financial data with its own grant, handed out by the Super Admin only.
+  const fees: FeeAccess = {
+    view:   canViewAcademicsTab(user?.role, permissions, "STU_FEES"),
+    create: hasAcademicsAction(user?.role, permissions, "STU_FEES", "canCreate"),
+    edit:   hasAcademicsAction(user?.role, permissions, "STU_FEES", "canEdit"),
+    del:    hasAcademicsAction(user?.role, permissions, "STU_FEES", "canDelete"),
+  };
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["student", id],
@@ -3149,7 +3170,7 @@ export default function StudentDetailPage() {
       <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
         <div className="max-w-5xl mx-auto">
           {tab === "profile"     && <ProfileTab   student={student} canEdit={canEdit} onRefetch={refetch} />}
-          {tab === "admission"   && <AdmissionTab student={student} canEdit={canEdit} onRefetch={refetch} />}
+          {tab === "admission"   && <AdmissionTab student={student} canEdit={canEdit} fees={{ ...fees, view: fees.view && !student.feesHidden }} onRefetch={refetch} />}
           {tab === "batch"       && <BatchTab     student={student} canEdit={canEdit} onRefetch={refetch} />}
           {tab === "attendance"  && <AttendanceTab student={student} />}
           {tab === "assignments" && <AssignmentsTab student={student} />}

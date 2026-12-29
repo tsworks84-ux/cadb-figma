@@ -8,7 +8,8 @@ import { sendMail } from "../../utils/mailer.js";
 import { randomUUID } from "crypto";
 import path from "path";
 import { getTeacherBatchIds } from "./teacherUtils.js";
-import { requireModulePermission } from "../../utils/permissions.js";
+import { requireModulePermission, hasPermission, type PermAction } from "../../utils/permissions.js";
+import type { JwtPayload } from "@cadb/types";
 import { fullName } from "../../utils/name.js";
 import {
   buildTemplateWorkbook, loadWorkbook, parseAndValidate,
@@ -94,12 +95,44 @@ const updateSchema = createSchema.partial().extend({
   isArchived: z.boolean().optional(),
 });
 
+// ── STUDENT FEES (financial data, module STU_FEES) ─────────────────────────────
+
+const FEE_PATH = /\/[^/]+\/(payment-logs|refunds|instalments)(\/|$)/;
+
+/** Fee columns on the Student row itself, plus the fee sub-records GET /:id embeds. */
+const FEE_FIELDS = [
+  "totalFee", "paidFee", "refundAmount", "discountType", "discountAmount",
+  "paymentDate", "paymentMode", "receiptNumber", "paymentNote", "instalments",
+] as const;
+const FEE_RELATIONS = ["instalments", "paymentLogs", "refunds"] as const;
+
+function canFees(request: { user?: unknown }, action: PermAction) {
+  return hasPermission(request.user as JwtPayload, "STU_FEES", action);
+}
+
+/** Field names in `body` that carry a fee value (empty / null don't count). */
+function feeFieldsIn(body: Record<string, unknown>): string[] {
+  return FEE_FIELDS.filter((k) => {
+    const v = body[k];
+    return v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0);
+  });
+}
+
+const FEES_FORBIDDEN = {
+  success: false,
+  error: "You don't have access to student fees. Leave the fee fields empty, or ask the Super Admin for Student Fees access.",
+  statusCode: 403,
+};
+
 export async function studentRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   // Students tab — every action is gated on the matching STU_PROFILE grant
   // (view/create/edit/delete follow the verb). Only SUPER_ADMIN bypasses it, so
   // edit and delete are handed out from Roles & Permissions like any other grant.
-  fastify.addHook("preHandler", requireModulePermission("STU_PROFILE", {
+  // Fee sub-records (payments, refunds, instalments) are financial data under their own
+  // module, STU_FEES, which only the Super Admin hands out; everything else is STU_PROFILE.
+  fastify.addHook("preHandler", requireModulePermission((request) =>
+    FEE_PATH.test(request.url.split("?")[0]) ? "STU_FEES" : "STU_PROFILE", {
     // A password reset is a POST but is an *edit* of an existing student, so
     // requiring canCreate for it would lock out roles granted edit-only.
     actionFor: (request) =>
@@ -236,6 +269,11 @@ export async function studentRoutes(fastify: FastifyInstance) {
       },
     });
     if (!student) return reply.status(404).send({ success: false, error: "Student not found" });
+    if (!(await canFees(request, "canView"))) {
+      const redacted: Record<string, unknown> = { ...student, course: student.course && { id: student.course.id, name: student.course.name } };
+      for (const k of [...FEE_FIELDS, ...FEE_RELATIONS]) delete redacted[k];
+      return reply.send({ success: true, data: { ...redacted, feesHidden: true } });
+    }
     return reply.send({ success: true, data: student });
   });
 
@@ -244,6 +282,10 @@ export async function studentRoutes(fastify: FastifyInstance) {
   fastify.post("/", async (request, reply) => {
     const parsed = createSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.errors[0].message });
+
+    if (feeFieldsIn(parsed.data as any).length && !(await canFees(request, "canCreate"))) {
+      return reply.status(403).send(FEES_FORBIDDEN);
+    }
 
     const { email, dateOfBirth, admissionDate, paymentDate, initialPassword, instalments, batchId, ...rest } = parsed.data as any;
 
@@ -375,6 +417,15 @@ export async function studentRoutes(fastify: FastifyInstance) {
 
     const { rows, errors, totalRows } = parseAndValidate(workbook, ref, existing);
 
+    // Fee columns are financial data: a sheet that fills them in needs Student Fees access.
+    const feeRows = rows.filter((r) => feeFieldsIn(r.data as any).length).map((r) => r.row);
+    if (feeRows.length && !(await canFees(request, "canCreate"))) {
+      return reply.status(403).send({
+        ...FEES_FORBIDDEN,
+        error: `Row${feeRows.length === 1 ? "" : "s"} ${feeRows.slice(0, 10).join(", ")}${feeRows.length > 10 ? "…" : ""} fill in Total Fee / Paid Fee. You don't have access to student fees: clear those columns, or ask the Super Admin for Student Fees access.`,
+      });
+    }
+
     if (dryRun) {
       return reply.send({
         success: true,
@@ -479,6 +530,10 @@ export async function studentRoutes(fastify: FastifyInstance) {
     const { id } = request.params as any;
     const parsed = updateSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.errors[0].message });
+
+    if (feeFieldsIn(parsed.data as any).length && !(await canFees(request, "canEdit"))) {
+      return reply.status(403).send(FEES_FORBIDDEN);
+    }
 
     const { dateOfBirth, admissionDate, email, batchId: _batchId, ...rest } = parsed.data as any;
 

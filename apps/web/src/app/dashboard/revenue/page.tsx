@@ -4,7 +4,7 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/utils";
-import { useAuthStore } from "@/store/auth";
+import { usePermissionsState } from "@/hooks/usePermissions";
 import Link from "next/link";
 import {
   IndianRupee, TrendingUp, TrendingDown, Tag, Users,
@@ -274,8 +274,7 @@ function StudentTable({ students, search }: { students: StudentRow[]; search: st
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function RevenuePage() {
-  const { user } = useAuthStore();
-  const role = user?.role ?? "";
+  const { permissions, ready: permsReady } = usePermissionsState();
 
   // Filters
   const [academicYear, setAcademicYear] = useState("");
@@ -287,10 +286,10 @@ export default function RevenuePage() {
   const [studentSearch, setStudentSearch] = useState("");
   const [showStudents, setShowStudents] = useState(false);
 
-  // Only Super Admin / HR. The check itself sits below the hooks: returning
-  // before them made the first render (role still loading, so "") run fewer
+  // Financial data: the REVENUE grant, which only the Super Admin hands out. The check
+  // itself sits below the hooks: returning before them made the first render run fewer
   // hooks than the next, and React threw error #310 — a blank crash page.
-  const canView = ["SUPER_ADMIN", "HR_ADMIN"].includes(role);
+  const canView = permissions.REVENUE?.canView ?? false;
 
   // Filter metadata
   const { data: meta } = useQuery<Meta>({
@@ -341,7 +340,7 @@ export default function RevenuePage() {
   if (!canView) {
     return (
       <div className="flex h-64 items-center justify-center text-gray-400 text-sm">
-        {user ? "You do not have permission to view this page." : null}
+        {permsReady ? "You do not have permission to view this page." : null}
       </div>
     );
   }

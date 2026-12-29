@@ -8,7 +8,7 @@ import type { JwtPayload } from "@cadb/types";
 import { randomUUID } from "crypto";
 import { uploadFile } from "../../utils/s3.js";
 import { computeAccrued, computeCarryForward, lopDaysInMonth, roundDays, IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
-import { hasAnyPermission, ACADEMICS_MODULES } from "../../utils/permissions.js";
+import { hasAnyPermission, ACADEMICS_MODULES, roleHoldsFinanceAccess, FINANCE_LOCK_ERROR } from "../../utils/permissions.js";
 import { canReachEmployee, assertEmployeeRecord } from "../../utils/employeeAccess.js";
 import { WORKING_STATUSES, ARCHIVED_STATUSES } from "../../utils/staffStatus.js";
 import { createWriteStream, mkdirSync } from "fs";
@@ -129,6 +129,19 @@ async function assertCanAccess(
 ): Promise<boolean> {
   if (await canReachEmployee(user, targetId)) return true;
   reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
+  return false;
+}
+
+/**
+ * Naming someone a department head promotes a plain EMPLOYEE to DEPT_HEAD. If the
+ * Super Admin has given DEPT_HEAD financial access, that promotion hands it out, so
+ * only a Super Admin may make it. Answers 403 itself when refused.
+ */
+async function mayPromoteToHead(actor: JwtPayload, employeeId: string, reply: FastifyReply): Promise<boolean> {
+  if (actor.role === "SUPER_ADMIN") return true;
+  const emp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { role: true } });
+  if (emp?.role !== "EMPLOYEE" || !(await roleHoldsFinanceAccess("DEPT_HEAD"))) return true;
+  reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. Department Heads hold financial access, so only the Super Admin can make this employee a head.`, statusCode: 403 });
   return false;
 }
 
@@ -545,6 +558,11 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     // edit applies to `role`. Without it HR could mint one from the New Employee form.
     if (d.role === "SUPER_ADMIN" && (request.user as JwtPayload).role !== "SUPER_ADMIN") {
       return reply.status(403).send({ success: false, error: "Only a Super Admin can create a Super Admin", statusCode: 403 });
+    }
+    // Putting someone straight into a role that holds financial access (HR Admin,
+    // an Accounts custom role, …) hands them that access, which only a Super Admin may do.
+    if ((request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsFinanceAccess(d.role)) {
+      return reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. The ${d.role} role holds financial access, so only the Super Admin can create an employee with it.`, statusCode: 403 });
     }
     const joiningDateObj = new Date(d.joiningDate);
     const password = d.initialPassword ?? `Centum@${new Date().getFullYear()}`;
@@ -1344,6 +1362,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     if (!dept) {
       return reply.status(404).send({ success: false, error: "Department not found", statusCode: 404 });
     }
+    if (body.isHead && !(await mayPromoteToHead(actor, id, reply))) return;
 
     const membership = await prisma.employeeDepartment.upsert({
       where: { employeeId_departmentId: { employeeId: id, departmentId: body.departmentId } },
@@ -1378,6 +1397,8 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     if (!membership) {
       return reply.status(404).send({ success: false, error: "Membership not found", statusCode: 404 });
     }
+
+    if (body.isHead && !(await mayPromoteToHead(request.user as JwtPayload, id, reply))) return;
 
     const updated = await prisma.employeeDepartment.update({
       where: { employeeId_departmentId: { employeeId: id, departmentId: deptId } },

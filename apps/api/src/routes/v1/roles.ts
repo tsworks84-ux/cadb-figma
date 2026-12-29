@@ -2,7 +2,9 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate, requireRole } from "../../middleware/authenticate.js";
-import { requirePermission, ROLE_ADMIN_MODULES } from "../../utils/permissions.js";
+import {
+  requirePermission, ROLE_ADMIN_MODULES, isFinanceModule, roleHoldsFinanceAccess, FINANCE_LOCK_ERROR,
+} from "../../utils/permissions.js";
 import type { JwtPayload } from "@cadb/types";
 
 const ROLES = ["SUPER_ADMIN", "HR_ADMIN", "DEPT_HEAD", "EMPLOYEE"] as const;
@@ -38,6 +40,10 @@ const MODULES = [
   // Edit = centre geofences/hours, per-employee mode/hours, manual punches; Delete = remove a punch.
   // Supervisors / department heads see their own reports without any grant.
   "EMP_ATTENDANCE",
+  // Money. STU_FEES = a student's fee, discount, payments, refunds and instalments
+  // (split out of STU_PROFILE); REVENUE = the Revenue report. Both are financial
+  // modules: only a Super Admin changes who holds them (FINANCE_MODULES).
+  "STU_FEES", "REVENUE",
 ] as const;
 
 const DEFAULT_PERMISSIONS: Record<string, Record<string, Partial<Record<"canView"|"canCreate"|"canEdit"|"canDelete"|"canApprove"|"canAppraise", boolean>>>> = {
@@ -207,6 +213,21 @@ for (const role of ROLES) {
   DEFAULT_PERMISSIONS[role].EMP_ATTENDANCE = { canView: on, canCreate: false, canEdit: on, canDelete: role === "SUPER_ADMIN", canApprove: false, canAppraise: false };
 }
 
+// Student fees and the Revenue report: Super Admin only by default. On an existing
+// install STU_FEES is instead copied from each role's STU_PROFILE row (see
+// backfillMissingModules), so nobody loses fee access the day it is split out.
+for (const role of ROLES) {
+  const sa = role === "SUPER_ADMIN";
+  DEFAULT_PERMISSIONS[role].STU_FEES = { canView: sa, canCreate: sa, canEdit: sa, canDelete: sa, canApprove: false, canAppraise: false };
+  DEFAULT_PERMISSIONS[role].REVENUE  = { canView: sa, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAppraise: false };
+}
+
+/**
+ * Modules carved out of an older one: when the row is first created it inherits the
+ * old module's view/create/edit/delete, because until then the old grant covered it.
+ */
+const INHERITS_FROM: Record<string, string> = { STU_FEES: "STU_PROFILE" };
+
 // Role management: Super Admin only by default (and always, implicitly). Built-in roles
 // keep a deny-all row that the PUT below refuses to change; custom roles are opened up
 // one box at a time from the matrix.
@@ -226,16 +247,18 @@ for (const role of ROLES) {
  * Custom roles get deny-all (the column defaults), matching how they are created.
  */
 async function backfillMissingModules(roles: string[]) {
-  const existing = await prisma.rolePermission.findMany({
-    where: { role: { in: roles } },
-    select: { role: true, module: true },
-  });
-  const have = new Set(existing.map((r) => `${r.role}::${r.module}`));
+  const existing = await prisma.rolePermission.findMany({ where: { role: { in: roles } } });
+  const byKey = new Map(existing.map((r) => [`${r.role}::${r.module}`, r]));
 
-  const seeds: { role: string; module: string }[] = [];
+  const seeds: ({ role: string; module: string } & Partial<Record<"canView"|"canCreate"|"canEdit"|"canDelete"|"canApprove"|"canAppraise", boolean>>)[] = [];
   for (const role of roles) {
     for (const module of MODULES) {
-      if (!have.has(`${role}::${module}`)) {
+      if (byKey.has(`${role}::${module}`)) continue;
+      const parent = INHERITS_FROM[module] ? byKey.get(`${role}::${INHERITS_FROM[module]}`) : undefined;
+      if (parent) {
+        const { canView, canCreate, canEdit, canDelete } = parent;
+        seeds.push({ role, module, canView, canCreate, canEdit, canDelete });
+      } else {
         seeds.push({ role, module, ...DEFAULT_PERMISSIONS[role]?.[module] });
       }
     }
@@ -246,6 +269,12 @@ async function backfillMissingModules(roles: string[]) {
   await prisma.rolePermission.deleteMany({ where: { role: { in: roles }, module: "ADMIN" } });
 
   return seeds.length > 0;
+}
+
+/** Backfill every built-in and custom role, e.g. at startup so new rows exist before first use. */
+export async function backfillAllRoles(): Promise<boolean> {
+  const custom = await prisma.customRole.findMany({ select: { name: true } });
+  return backfillMissingModules([...ROLES, ...custom.map((c) => c.name)]);
 }
 
 export async function roleRoutes(fastify: FastifyInstance) {
@@ -305,6 +334,12 @@ export async function roleRoutes(fastify: FastifyInstance) {
     // keys to all of them.
     if (isSystemRole && (ROLE_ADMIN_MODULES as readonly string[]).includes(module)) {
       return reply.status(400).send({ success: false, error: "Role management can only be granted to custom roles", statusCode: 400 });
+    }
+
+    // Financial access (pay, bank, fees, revenue, vendor payments) is the Super
+    // Admin's alone to hand out, whatever else the caller may edit in the matrix.
+    if (isFinanceModule(module) && (request.user as JwtPayload).role !== "SUPER_ADMIN") {
+      return reply.status(403).send({ success: false, error: FINANCE_LOCK_ERROR, statusCode: 403 });
     }
 
     const schema = z.object({
@@ -407,6 +442,12 @@ export async function roleRoutes(fastify: FastifyInstance) {
 
     const { label, departmentIds } = parsed.data;
 
+    // Department access decides WHOSE salary and bank details a role reaches, so for a
+    // role holding financial access, changing it is a change to that access.
+    if (departmentIds && (request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsFinanceAccess(name)) {
+      return reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. This role holds financial access, so only the Super Admin can change its departments.`, statusCode: 403 });
+    }
+
     await prisma.$transaction(async (tx) => {
       if (label) await tx.customRole.update({ where: { name }, data: { label } });
       // An empty array is a deliberate "clear all department access", not a no-op.
@@ -436,6 +477,9 @@ export async function roleRoutes(fastify: FastifyInstance) {
     }
     const existing = await prisma.customRole.findUnique({ where: { name } });
     if (!existing) return reply.status(404).send({ success: false, error: "Role not found" });
+    if ((request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsFinanceAccess(name)) {
+      return reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. This role holds financial access, so only the Super Admin can delete it.`, statusCode: 403 });
+    }
 
     await prisma.$transaction([
       prisma.rolePermission.deleteMany({ where: { role: name } }),

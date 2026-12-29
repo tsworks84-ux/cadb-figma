@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate } from "../../middleware/authenticate.js";
 import { getTeacherBatchIds } from "./teacherUtils.js";
-import { ACADEMICS_MODULES, requireModulePermission } from "../../utils/permissions.js";
+import { ACADEMICS_MODULES, requireModulePermission, hasPermission } from "../../utils/permissions.js";
+import type { JwtPayload } from "@cadb/types";
 
 const batchSchema = z.object({
   name:            z.string().min(1),
@@ -215,20 +216,27 @@ export async function academicsRoutes(fastify: FastifyInstance) {
     const submittedSubs = submissionStats.filter((r) => r.status !== "NOT_SUBMITTED").reduce((s, r) => s + r._count._all, 0);
     const submissionRate = totalSubs > 0 ? Math.round((submittedSubs / totalSubs) * 100) : null;
 
+    // Fee and revenue figures are financial data (STU_FEES): without it the overview
+    // keeps its head counts and drops every rupee amount.
+    const showFees = await hasPermission(request.user as JwtPayload, "STU_FEES", "canView");
+    const countsOnly = (rows: { label: string; count: number }[]) =>
+      showFees ? rows : rows.map(({ label, count }) => ({ label, count }));
+
     return reply.send({
       success: true,
       data: {
         students: {
           total:  students.length,
           active: students.filter((s) => s.status === "ACTIVE").length,
-          byGrade, bySchool, byBatch, byCourse, byYear, byCity,
+          byGrade: countsOnly(byGrade), bySchool: countsOnly(bySchool), byBatch: countsOnly(byBatch),
+          byCourse: countsOnly(byCourse), byYear: countsOnly(byYear), byCity: countsOnly(byCity),
         },
         batches: {
           total:       batches.length,
           active:      activeBatches.length,
           avgStrength,
         },
-        revenue: {
+        revenue: !showFees ? null : {
           total:     totalRevenue,
           collected: collectedRevenue,
           refunded:  refundedRevenue,

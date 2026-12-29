@@ -34,8 +34,20 @@ const ALL_MODULES = [
   "MIS_EMP_DIRECTORY", "MIS_SALARY_STRUCT", "MIS_SALARY_DISB", "MIS_LEAVE_RECORDS", "MIS_HOLIDAYS", "MIS_CLAIMS",
   "ACA_OVERVIEW", "ACA_BATCH", "ACA_SUBJECT", "ACA_SETTINGS",
   "STU_PROFILE", "STU_ADMISSION", "STU_ATTENDANCE", "STU_ASSIGNMENT", "STU_ASSESSMENT", "STU_TIMETABLE",
+  "STU_FEES", "REVENUE",
   ...ADMIN_MODULES,
 ] as const;
+
+/**
+ * Financial data: staff pay and bank details, student fees, revenue, vendor payments.
+ * Only a Super Admin can change who holds these (mirrors FINANCE_MODULES in the API).
+ */
+export const FINANCE_MODULES: readonly string[] = [
+  "EMP_SALARY", "EMP_BANK", "EMP_PAYOUT",
+  "MIS_SALARY_STRUCT", "MIS_SALARY_DISB",
+  "STU_FEES", "REVENUE",
+  "VENDORS", "VENDOR_PAYMENTS",
+];
 
 const DENY_ALL: PermMap = Object.fromEntries(
   ALL_MODULES.map((m) => [m, { canView: false, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAppraise: false }])

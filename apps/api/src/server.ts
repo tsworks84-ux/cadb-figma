@@ -20,7 +20,7 @@ import { departmentRoutes } from "./routes/v1/departments.js";
 import { designationRoutes } from "./routes/v1/designations.js";
 import { documentRoutes } from "./routes/v1/documents.js";
 import { bankDetailRoutes } from "./routes/v1/bankDetails.js";
-import { roleRoutes } from "./routes/v1/roles.js";
+import { roleRoutes, backfillAllRoles } from "./routes/v1/roles.js";
 import { uploadAccess } from "./utils/fileAccess.js";
 import { bonusRoutes } from "./routes/v1/bonus.js";
 import { leavePolicyRoutes } from "./routes/v1/leavePolicies.js";
@@ -223,6 +223,14 @@ try {
   await server.listen({ port, host: "0.0.0.0" });
   console.log(`API running at http://localhost:${port}`);
   console.log(`Swagger docs at http://localhost:${port}/docs`);
+
+  // Permission rows for modules added since the last deploy (e.g. STU_FEES inheriting
+  // from STU_PROFILE) exist before anyone's request is checked against them.
+  try {
+    if (await backfillAllRoles()) console.log("Permissions: backfilled new module rows");
+  } catch (err) {
+    server.log.error({ err }, "Permission backfill failed");
+  }
 
   // Auto-confirm employees whose 3-month probation has elapsed — on startup, then daily.
   const runProbationCheck = async () => {

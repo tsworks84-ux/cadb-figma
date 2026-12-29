@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Check, X, RotateCcw, ChevronDown, Users, Play, CalendarDays, ToggleLeft, ToggleRight, Lock } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
-import { usePermissionsState, type ModulePerms } from "@/hooks/usePermissions";
+import { usePermissionsState, FINANCE_MODULES, type ModulePerms } from "@/hooks/usePermissions";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 function Input({ className = "", ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
@@ -68,7 +68,9 @@ const MODULE_ROWS: ModuleRow[] = [
   { key: "ACA_OVERVIEW",      label: "Overview",                 indent: true },
   { key: "ACA_BATCH",         label: "Batches",                  indent: true },
   { key: "ACA_SUBJECT",       label: "Subjects",                 indent: true },
-  { key: "STU_PROFILE",       label: "Students",                 indent: true },
+  { key: "STU_PROFILE",       label: "Students",                 indent: true, hint: "Profile, admission details and records. Fees are a separate row." },
+  { key: "STU_FEES",          label: "Student Fees",             indent: true, hint: "View = fee, discount, payments, refunds and instalments, plus revenue on the Overview. Create = record payments and refunds. Edit = change fee, discount, instalments. Delete = remove a payment or refund." },
+  { key: "REVENUE",           label: "Revenue Report",           indent: true, hint: "View = the Revenue page." },
   { key: "STU_ADMISSION",     label: "Admission",                indent: true },
   { key: "STU_ATTENDANCE",    label: "Attendance",               indent: true },
   { key: "STU_ASSIGNMENT",    label: "Assignments",              indent: true },
@@ -411,6 +413,10 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
   const qc = useQueryClient();
   const [expandedRole, setExpandedRole] = useState<string | null>("HR_ADMIN");
   const [bulkPending, setBulkPending] = useState(false);
+  // Financial rows (pay, bank, fees, revenue, vendors) are the Super Admin's alone: the
+  // API refuses anyone else, so for them they are read-only and skipped by bulk toggles.
+  const financeLocked = (module: string) => !isSA && FINANCE_MODULES.includes(module);
+  const bulkRows = BULK_ROWS.filter((r) => !financeLocked(r.key));
 
   const { data: permissions, isLoading } = useQuery({
     queryKey: ["role-permissions"],
@@ -443,7 +449,7 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
   }
 
   function togglePerm(role: string, module: string, perm: string, current: boolean) {
-    if (!canEdit || role === "SUPER_ADMIN") return;
+    if (!canEdit || role === "SUPER_ADMIN" || financeLocked(module)) return;
     const existing = permMap[role]?.[module] ?? {};
     const updated = { ...existing, [perm]: !current };
     const payload = {
@@ -459,7 +465,7 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
 
   async function toggleColumn(role: string, perm: string) {
     if (!canEdit || role === "SUPER_ADMIN" || bulkPending) return;
-    const dataRows = BULK_ROWS;
+    const dataRows = bulkRows;
     const allChecked = dataRows.every((row) => permMap[role]?.[row.key]?.[perm] ?? false);
     const setTo = !allChecked;
     setBulkPending(true);
@@ -481,7 +487,7 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
   }
 
   async function toggleRow(role: string, module: string) {
-    if (!canEdit || role === "SUPER_ADMIN" || bulkPending) return;
+    if (!canEdit || role === "SUPER_ADMIN" || bulkPending || financeLocked(module)) return;
     const ex = permMap[role]?.[module] ?? {};
     const allChecked = PERMS.every((p) => ex[p] ?? false);
     const setTo = !allChecked;
@@ -500,7 +506,7 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
 
   async function toggleAll(role: string) {
     if (!canEdit || role === "SUPER_ADMIN" || bulkPending) return;
-    const dataRows = BULK_ROWS;
+    const dataRows = bulkRows;
     const allChecked = dataRows.every((row) => PERMS.every((p) => permMap[role]?.[row.key]?.[p] ?? false));
     const setTo = !allChecked;
     setBulkPending(true);
@@ -519,16 +525,16 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
   }
 
   function colAllChecked(role: string, perm: string) {
-    return BULK_ROWS.every((row) => permMap[role]?.[row.key]?.[perm] ?? false);
+    return bulkRows.every((row) => permMap[role]?.[row.key]?.[perm] ?? false);
   }
   function colSomeChecked(role: string, perm: string) {
-    return BULK_ROWS.some((row) => permMap[role]?.[row.key]?.[perm] ?? false);
+    return bulkRows.some((row) => permMap[role]?.[row.key]?.[perm] ?? false);
   }
   function masterAllChecked(role: string) {
-    return BULK_ROWS.every((row) => PERMS.every((p) => permMap[role]?.[row.key]?.[p] ?? false));
+    return bulkRows.every((row) => PERMS.every((p) => permMap[role]?.[row.key]?.[p] ?? false));
   }
   function masterSomeChecked(role: string) {
-    return BULK_ROWS.some((row) => PERMS.some((p) => permMap[role]?.[row.key]?.[p] ?? false));
+    return bulkRows.some((row) => PERMS.some((p) => permMap[role]?.[row.key]?.[p] ?? false));
   }
 
   const SYSTEM_ROLE_ORDER = ["SUPER_ADMIN", "HR_ADMIN", "DEPT_HEAD", "EMPLOYEE"];
@@ -677,10 +683,16 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
                                 {row.roleAdmin && editable && (
                                   <p className="mt-0.5 max-w-xs text-xs font-normal text-amber-600">Can grant itself anything. Skipped by Select all.</p>
                                 )}
+                                {FINANCE_MODULES.includes(row.key) && !isLocked && (
+                                  <p className={`mt-0.5 flex max-w-xs items-center gap-1 text-xs font-normal ${isSA ? "text-amber-600" : "text-gray-400"}`}>
+                                    <Lock className="h-3 w-3 shrink-0" />
+                                    {isSA ? "Financial data: only you can change this." : "Financial data: only the Super Admin can change this."}
+                                  </p>
+                                )}
                               </td>
                               {PERMS.map((perm) => {
                                 const val = mp[perm] ?? false;
-                                const canToggle = editable;
+                                const canToggle = editable && !financeLocked(row.key);
                                 return (
                                   <td key={perm} className="px-4 py-3 text-center">
                                     <button
@@ -697,7 +709,8 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
                                   </td>
                                 );
                               })}
-                              {editable && (
+                              {editable && financeLocked(row.key) && <td className="px-3 py-3" />}
+                              {editable && !financeLocked(row.key) && (
                                 <td className="px-3 py-3 text-center">
                                   <button
                                     onClick={() => toggleRow(role, row.key)}

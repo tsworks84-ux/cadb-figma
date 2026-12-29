@@ -93,6 +93,50 @@ export const ADMIN_MODULES = [
  */
 export const ROLE_ADMIN_MODULES = ["ADM_CUSTOM_ROLES", "ADM_ROLES"] as const;
 
+// ─── FINANCIAL DATA ─────────────────────────────────────────────────────────
+
+/**
+ * Modules that expose money: staff pay and bank details, student fees, revenue and
+ * vendor payments. Only a Super Admin may change who holds them. That covers ticking the
+ * boxes in Roles & Permissions, and the side doors that hand the same access to someone
+ * indirectly: creating an employee straight into a role that holds it, or deleting /
+ * re-scoping (department access) a custom role that holds it.
+ *
+ * Who already holds them is left alone; the Super Admin grants and revokes from here on.
+ */
+export const FINANCE_MODULES = [
+  "EMP_SALARY", "EMP_BANK", "EMP_PAYOUT",
+  "MIS_SALARY_STRUCT", "MIS_SALARY_DISB",
+  "STU_FEES", "REVENUE",
+  "VENDORS", "VENDOR_PAYMENTS",
+] as const;
+
+export function isFinanceModule(module: string): boolean {
+  return (FINANCE_MODULES as readonly string[]).includes(module);
+}
+
+/**
+ * EMPLOYEE's EMP_SALARY / EMP_BANK / EMP_PAYOUT rows only ever describe the holder's own
+ * record (see canUseEmployeeRecord), so they are self-service, not financial access.
+ */
+const SELF_SERVICE_ONLY: Record<string, readonly string[]> = {
+  EMPLOYEE: ["EMP_SALARY", "EMP_BANK", "EMP_PAYOUT"],
+};
+
+/** Does any box on a financial module stand ticked for `role`? */
+export async function roleHoldsFinanceAccess(role: string): Promise<boolean> {
+  if (role === "SUPER_ADMIN") return true;
+  const skip = SELF_SERVICE_ONLY[role] ?? [];
+  const rows = await prisma.rolePermission.findMany({
+    where: { role, module: { in: FINANCE_MODULES.filter((m) => !skip.includes(m)) } },
+  });
+  // canAppraise is left out: no route reads it (bonus plans go by role), so it reaches no data.
+  return rows.some((r) => r.canView || r.canCreate || r.canEdit || r.canDelete || r.canApprove);
+}
+
+/** 403 body for a non–Super Admin touching financial access. */
+export const FINANCE_LOCK_ERROR = "Only the Super Admin can change access to financial data";
+
 // ─── ACADEMICS MODULE GATING ────────────────────────────────────────────────
 
 /**

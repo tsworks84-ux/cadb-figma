@@ -497,8 +497,10 @@ function StatCard({ label, value }: { label: string; value: string }) {
 
 // ── Section: Admission ────────────────────────────────────────────────────────
 
-function AdmissionSection({ form, set, courses, academicYears, instalmentPlans }: {
+function AdmissionSection({ form, set, courses, academicYears, instalmentPlans, showFees }: {
   form: FormState;
+  /** Student Fees create grant: financial data, handed out by the Super Admin only. */
+  showFees: boolean;
   set: (k: keyof FormState, v: any) => void;
   courses: any[];
   academicYears: any[];
@@ -572,163 +574,171 @@ function AdmissionSection({ form, set, courses, academicYears, instalmentPlans }
         </div>
       </Card>
 
-      {/* Fee & Payment */}
-      <Card title="Fee & Payment" mark="₹">
-        <div className="space-y-[14px]">
-          <div className="grid grid-cols-3 gap-[14px]">
-            <div>
-              <Label>Total Fee</Label>
-              <FInput type="number" min="0" placeholder="0.00" value={form.totalFee} onChange={(e) => set("totalFee", e.target.value)} />
-            </div>
-            <div>
-              <Label>Discount</Label>
-              <div className="flex gap-2">
-                <div className="flex shrink-0 rounded-xl overflow-hidden border border-gray-200">
-                  <button type="button" onClick={() => set("discountType", "percent")}
-                    className={cn("px-3 py-1 text-sm font-bold transition-colors", form.discountType === "percent" ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-50")}>%</button>
-                  <button type="button" onClick={() => set("discountType", "amount")}
-                    className={cn("px-3 py-1 text-sm font-bold border-l border-gray-200 transition-colors", form.discountType === "amount" ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-50")}>₹</button>
-                </div>
-                <FInput type="number" min="0" placeholder={form.discountType === "percent" ? "e.g. 10" : "0.00"}
-                  value={form.discountValue} onChange={(e) => set("discountValue", e.target.value)} className="flex-1" />
+      {showFees ? (
+        <>
+        {/* Fee & Payment */}
+        <Card title="Fee & Payment" mark="₹">
+          <div className="space-y-[14px]">
+            <div className="grid grid-cols-3 gap-[14px]">
+              <div>
+                <Label>Total Fee</Label>
+                <FInput type="number" min="0" placeholder="0.00" value={form.totalFee} onChange={(e) => set("totalFee", e.target.value)} />
               </div>
-            </div>
-            <div>
-              <Label>Net Payable</Label>
-              <FInput readOnly placeholder="Auto calculated" value={totalFeeNum > 0 ? netFee.toFixed(2) : ""} className="bg-gray-50 text-gray-700 cursor-default font-semibold" />
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-[14px]">
-            <div>
-              <Label>Amount Paid</Label>
-              <FInput type="number" min="0" placeholder="0.00" value={form.paidFee} onChange={(e) => set("paidFee", e.target.value)} />
-            </div>
-            <div>
-              <Label>Payment Date</Label>
-              <FInput type="date" max="2099-12-31" min="1900-01-01" value={form.paymentDate} onChange={(e) => set("paymentDate", e.target.value)} />
-            </div>
-            <div>
-              <Label>Mode of Payment</Label>
-              <FSelect value={form.paymentMode} onChange={(e) => set("paymentMode", e.target.value)}>
-                <option value="">Select mode</option>
-                {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
-              </FSelect>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-[14px]">
-            <div>
-              <Label>Receipt Number</Label>
-              <FInput placeholder="Receipt / ref no." value={form.receiptNumber} onChange={(e) => set("receiptNumber", e.target.value)} />
-            </div>
-            <div>
-              <Label>Note</Label>
-              <FInput placeholder="Payment or admission note" value={form.paymentNote} onChange={(e) => set("paymentNote", e.target.value)} />
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* Instalment Plan */}
-      <Card title="Instalment Plan" mark="IP">
-        <div className="space-y-[14px]">
-          <div className="grid grid-cols-2 gap-[14px]">
-            <div>
-              <Label>Plan</Label>
-              <FSelect value={form.instalmentPlan} onChange={(e) => set("instalmentPlan", e.target.value)}>
-                <option value="NONE">No instalment plan</option>
-                {(instalmentPlans as any[]).filter((p: any) => p.isActive).map((p: any) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}{p.course ? ` — ${p.course.name}` : ""} ({p.items?.length ?? 0} instalments)
-                  </option>
-                ))}
-                <option value="CUSTOM">Custom plan</option>
-              </FSelect>
-            </div>
-            <div>
-              <Label>Pending Amount</Label>
-              <FInput readOnly placeholder="Auto calculated" value={pendingNum > 0 ? pendingNum.toFixed(2) : ""}
-                className="bg-gray-50 text-gray-700 cursor-default font-semibold" />
-            </div>
-          </div>
-
-          {/* Settings plan preview */}
-          {selectedPlan?.items?.length > 0 && (
-            <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
-              <p className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-3">Plan Schedule</p>
-              <div className="space-y-2">
-                {selectedPlan.items.map((item: any) => (
-                  <div key={item.id} className="flex items-center gap-4 text-sm">
-                    <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-black shrink-0">{item.instalmentNo}</span>
-                    <span className="flex-1 font-medium text-gray-700">{item.label ?? `Instalment ${item.instalmentNo}`}</span>
-                    <span className="font-bold text-gray-900">₹{Number(item.amount).toLocaleString()}</span>
-                    <span className="text-gray-400 text-xs text-right">
-                      {item.dueDate
-                        ? new Date(item.dueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
-                        : item.daysFromAdmission != null ? `${item.daysFromAdmission} days from admission` : "—"}
-                    </span>
+              <div>
+                <Label>Discount</Label>
+                <div className="flex gap-2">
+                  <div className="flex shrink-0 rounded-xl overflow-hidden border border-gray-200">
+                    <button type="button" onClick={() => set("discountType", "percent")}
+                      className={cn("px-3 py-1 text-sm font-bold transition-colors", form.discountType === "percent" ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-50")}>%</button>
+                    <button type="button" onClick={() => set("discountType", "amount")}
+                      className={cn("px-3 py-1 text-sm font-bold border-l border-gray-200 transition-colors", form.discountType === "amount" ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-50")}>₹</button>
                   </div>
-                ))}
+                  <FInput type="number" min="0" placeholder={form.discountType === "percent" ? "e.g. 10" : "0.00"}
+                    value={form.discountValue} onChange={(e) => set("discountValue", e.target.value)} className="flex-1" />
+                </div>
+              </div>
+              <div>
+                <Label>Net Payable</Label>
+                <FInput readOnly placeholder="Auto calculated" value={totalFeeNum > 0 ? netFee.toFixed(2) : ""} className="bg-gray-50 text-gray-700 cursor-default font-semibold" />
               </div>
             </div>
-          )}
+            <div className="grid grid-cols-3 gap-[14px]">
+              <div>
+                <Label>Amount Paid</Label>
+                <FInput type="number" min="0" placeholder="0.00" value={form.paidFee} onChange={(e) => set("paidFee", e.target.value)} />
+              </div>
+              <div>
+                <Label>Payment Date</Label>
+                <FInput type="date" max="2099-12-31" min="1900-01-01" value={form.paymentDate} onChange={(e) => set("paymentDate", e.target.value)} />
+              </div>
+              <div>
+                <Label>Mode of Payment</Label>
+                <FSelect value={form.paymentMode} onChange={(e) => set("paymentMode", e.target.value)}>
+                  <option value="">Select mode</option>
+                  {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+                </FSelect>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-[14px]">
+              <div>
+                <Label>Receipt Number</Label>
+                <FInput placeholder="Receipt / ref no." value={form.receiptNumber} onChange={(e) => set("receiptNumber", e.target.value)} />
+              </div>
+              <div>
+                <Label>Note</Label>
+                <FInput placeholder="Payment or admission note" value={form.paymentNote} onChange={(e) => set("paymentNote", e.target.value)} />
+              </div>
+            </div>
+          </div>
+        </Card>
 
-          {/* Custom plan per-row editor */}
-          {form.instalmentPlan === "CUSTOM" && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-48">
-                  <Label>Number of Instalments</Label>
-                  <FSelect value={form.customInstalmentCount} onChange={(e) => {
-                    const n = parseInt(e.target.value) || 3;
-                    set("customInstalmentCount", e.target.value);
-                    set("customItems", Array.from({ length: n }, (_, i) => form.customItems[i] ?? { dueDate: "", amount: "" }));
-                  }}>
-                    {["2","3","4","6","12"].map(n => <option key={n} value={n}>{n} instalments</option>)}
-                  </FSelect>
+        {/* Instalment Plan */}
+        <Card title="Instalment Plan" mark="IP">
+          <div className="space-y-[14px]">
+            <div className="grid grid-cols-2 gap-[14px]">
+              <div>
+                <Label>Plan</Label>
+                <FSelect value={form.instalmentPlan} onChange={(e) => set("instalmentPlan", e.target.value)}>
+                  <option value="NONE">No instalment plan</option>
+                  {(instalmentPlans as any[]).filter((p: any) => p.isActive).map((p: any) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}{p.course ? ` — ${p.course.name}` : ""} ({p.items?.length ?? 0} instalments)
+                    </option>
+                  ))}
+                  <option value="CUSTOM">Custom plan</option>
+                </FSelect>
+              </div>
+              <div>
+                <Label>Pending Amount</Label>
+                <FInput readOnly placeholder="Auto calculated" value={pendingNum > 0 ? pendingNum.toFixed(2) : ""}
+                  className="bg-gray-50 text-gray-700 cursor-default font-semibold" />
+              </div>
+            </div>
+
+            {/* Settings plan preview */}
+            {selectedPlan?.items?.length > 0 && (
+              <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+                <p className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-3">Plan Schedule</p>
+                <div className="space-y-2">
+                  {selectedPlan.items.map((item: any) => (
+                    <div key={item.id} className="flex items-center gap-4 text-sm">
+                      <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-black shrink-0">{item.instalmentNo}</span>
+                      <span className="flex-1 font-medium text-gray-700">{item.label ?? `Instalment ${item.instalmentNo}`}</span>
+                      <span className="font-bold text-gray-900">₹{Number(item.amount).toLocaleString()}</span>
+                      <span className="text-gray-400 text-xs text-right">
+                        {item.dueDate
+                          ? new Date(item.dueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+                          : item.daysFromAdmission != null ? `${item.daysFromAdmission} days from admission` : "—"}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
+            )}
 
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 space-y-3">
-                <div className="grid grid-cols-[28px_1fr_1fr] gap-3 mb-1">
-                  <div />
-                  <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Due Date</p>
-                  <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Amount (₹)</p>
-                </div>
-                {form.customItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-[28px_1fr_1fr] gap-3 items-center">
-                    <span className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-black shrink-0">
-                      {idx + 1}
-                    </span>
-                    <FInput type="date" max="2099-12-31" min="1900-01-01" value={item.dueDate} onChange={(e) => {
-                      const updated = [...form.customItems];
-                      updated[idx] = { ...updated[idx], dueDate: e.target.value };
-                      set("customItems", updated);
-                    }} />
-                    <FInput type="number" min="0" placeholder="0.00" value={item.amount} onChange={(e) => {
-                      const updated = [...form.customItems];
-                      updated[idx] = { ...updated[idx], amount: e.target.value };
-                      set("customItems", updated);
-                    }} />
+            {/* Custom plan per-row editor */}
+            {form.instalmentPlan === "CUSTOM" && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-48">
+                    <Label>Number of Instalments</Label>
+                    <FSelect value={form.customInstalmentCount} onChange={(e) => {
+                      const n = parseInt(e.target.value) || 3;
+                      set("customInstalmentCount", e.target.value);
+                      set("customItems", Array.from({ length: n }, (_, i) => form.customItems[i] ?? { dueDate: "", amount: "" }));
+                    }}>
+                      {["2","3","4","6","12"].map(n => <option key={n} value={n}>{n} instalments</option>)}
+                    </FSelect>
                   </div>
-                ))}
+                </div>
 
-                {(() => {
-                  const customTotal = form.customItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
-                  const anyAmounts  = form.customItems.some(i => i.amount !== "");
-                  if (anyAmounts && pendingNum > 0 && Math.abs(customTotal - pendingNum) > 0.5) {
-                    return (
-                      <p className="text-xs text-amber-600 font-medium pt-1">
-                        Instalments total ₹{customTotal.toLocaleString()} — pending fee is ₹{pendingNum.toFixed(2)}. Amounts don&apos;t match.
-                      </p>
-                    );
-                  }
-                  return null;
-                })()}
+                <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 space-y-3">
+                  <div className="grid grid-cols-[28px_1fr_1fr] gap-3 mb-1">
+                    <div />
+                    <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Due Date</p>
+                    <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Amount (₹)</p>
+                  </div>
+                  {form.customItems.map((item, idx) => (
+                    <div key={idx} className="grid grid-cols-[28px_1fr_1fr] gap-3 items-center">
+                      <span className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-black shrink-0">
+                        {idx + 1}
+                      </span>
+                      <FInput type="date" max="2099-12-31" min="1900-01-01" value={item.dueDate} onChange={(e) => {
+                        const updated = [...form.customItems];
+                        updated[idx] = { ...updated[idx], dueDate: e.target.value };
+                        set("customItems", updated);
+                      }} />
+                      <FInput type="number" min="0" placeholder="0.00" value={item.amount} onChange={(e) => {
+                        const updated = [...form.customItems];
+                        updated[idx] = { ...updated[idx], amount: e.target.value };
+                        set("customItems", updated);
+                      }} />
+                    </div>
+                  ))}
+
+                  {(() => {
+                    const customTotal = form.customItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+                    const anyAmounts  = form.customItems.some(i => i.amount !== "");
+                    if (anyAmounts && pendingNum > 0 && Math.abs(customTotal - pendingNum) > 0.5) {
+                      return (
+                        <p className="text-xs text-amber-600 font-medium pt-1">
+                          Instalments total ₹{customTotal.toLocaleString()} — pending fee is ₹{pendingNum.toFixed(2)}. Amounts don&apos;t match.
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      </Card>
+            )}
+          </div>
+        </Card>
+        </>
+      ) : (
+        <p className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-500">
+          Fee and payment details are restricted. The Super Admin, or someone with Student Fees access, can add them later.
+        </p>
+      )}
 
     </div>
   );
@@ -922,6 +932,7 @@ export default function NewStudentPage() {
   const { permissions, ready } = usePermissionsState();
   const [section, setSection] = useState(0);
   const [form, setFormState] = useState<FormState>(INITIAL);
+  const canFees = hasAcademicsAction(user?.role, permissions, "STU_FEES", "canCreate");
 
   const set = (k: keyof FormState, v: any) => setFormState((prev) => ({ ...prev, [k]: v }));
 
@@ -969,7 +980,21 @@ export default function NewStudentPage() {
       }
     }
 
+    // Without Student Fees access no fee field is sent; the API would refuse them.
+    const fees = !canFees ? {} : {
+      totalFee: totalFeeNum > 0 ? totalFeeNum : undefined,
+      discountType: discountAmount ? "AMOUNT" as const : undefined,
+      discountAmount: discountAmount ? Math.round(discountAmount * 100) / 100 : undefined,
+      paidFee: form.paidFee ? parseFloat(form.paidFee) : undefined,
+      paymentDate: form.paymentDate || undefined,
+      paymentMode: form.paymentMode || undefined,
+      receiptNumber: form.receiptNumber || undefined,
+      paymentNote: form.paymentNote || undefined,
+      instalments: instalments.length > 0 ? instalments : undefined,
+    };
+
     return {
+      ...fees,
       firstName: form.firstName, lastName: form.lastName, middleName: form.middleName || undefined,
       email: form.email, phone: form.phone || undefined, gender: form.gender || undefined, dateOfBirth,
       address: { address: form.address, area: form.area, landmark: form.landmark, city: form.city, state: form.state, pincode: form.pincode, country: "India" },
@@ -984,18 +1009,9 @@ export default function NewStudentPage() {
       communicationContactPhone: form.communicationContactPhone || undefined,
       admissionNumber: form.admissionNumber.trim() || undefined,
       admissionDate: form.admissionDate || undefined, academicYear: form.academicYear || undefined,
-      totalFee: totalFeeNum > 0 ? totalFeeNum : undefined,
-      discountType: discountAmount ? "AMOUNT" as const : undefined,
-      discountAmount: discountAmount ? Math.round(discountAmount * 100) / 100 : undefined,
-      paidFee: form.paidFee ? parseFloat(form.paidFee) : undefined,
-      paymentDate: form.paymentDate || undefined,
-      paymentMode: form.paymentMode || undefined,
-      receiptNumber: form.receiptNumber || undefined,
-      paymentNote: form.paymentNote || undefined,
       batchId: form.batchId || undefined,
       // Only sent when changed — the API falls back to its own default otherwise
       initialPassword: form.loginPassword && form.loginPassword !== DEFAULT_PASSWORD ? form.loginPassword : undefined,
-      instalments: instalments.length > 0 ? instalments : undefined,
     };
   };
 
@@ -1209,7 +1225,7 @@ export default function NewStudentPage() {
           <div className="max-w-[1120px] mx-auto">
             {section === 0 && <PersonalSection  form={form} set={set} schools={schools} grades={grades} />}
             {section === 1 && <ParentsSection   form={form} set={set} />}
-            {section === 2 && <AdmissionSection form={form} set={set} courses={courses} academicYears={academicYears} instalmentPlans={instalmentPlans} />}
+            {section === 2 && <AdmissionSection form={form} set={set} courses={courses} academicYears={academicYears} instalmentPlans={instalmentPlans} showFees={canFees} />}
             {section === 3 && <BatchSection     form={form} set={set} batches={batches} />}
             {section === 4 && <LoginInfoSection form={form} set={set} />}
           </div>

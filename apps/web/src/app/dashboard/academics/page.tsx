@@ -323,6 +323,8 @@ function AcademicsOverviewPage() {
   const students   = overview?.students        ?? {};
   const batches    = overview?.batches         ?? {};
   const revenue    = overview?.revenue         ?? {};
+  // null when the viewer lacks Student Fees access: the API sends no rupee figures then.
+  const showRevenue = overview?.revenue !== null;
   const todayCount = overview?.todaySchedules?.count ?? 0;
   const todayList  = overview?.todaySchedules?.list  ?? [];
 
@@ -399,19 +401,21 @@ function AcademicsOverviewPage() {
               <strong className="text-white text-2xl font-black">{currentYear}</strong>
             </div>
             <button
-              className="flex justify-between items-center py-4 border-b border-white/10 text-left w-full hover:opacity-80 transition-opacity group"
+              className={`flex justify-between items-center text-left w-full hover:opacity-80 transition-opacity group ${showRevenue ? "py-4 border-b border-white/10" : "pt-4"}`}
               onClick={() => setScheduleOpen(true)}
             >
               <span className="text-slate-300 text-sm font-bold">Today's Lectures</span>
               <strong className="text-white text-2xl font-black group-hover:underline">{todayCount}</strong>
             </button>
-            <button
-              className="flex justify-between items-center pt-4 text-left w-full hover:opacity-80 transition-opacity group"
-              onClick={() => setRevenueOpen(true)}
-            >
-              <span className="text-slate-300 text-sm font-bold">Revenue Collected</span>
-              <strong className="text-white text-2xl font-black group-hover:underline">{formatCurrency(revenue.collected ?? 0)}</strong>
-            </button>
+            {showRevenue && (
+              <button
+                className="flex justify-between items-center pt-4 text-left w-full hover:opacity-80 transition-opacity group"
+                onClick={() => setRevenueOpen(true)}
+              >
+                <span className="text-slate-300 text-sm font-bold">Revenue Collected</span>
+                <strong className="text-white text-2xl font-black group-hover:underline">{formatCurrency(revenue.collected ?? 0)}</strong>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -563,7 +567,7 @@ function AcademicsOverviewPage() {
       {studentStatsOpen && (
         <StudentStatsModal data={overview} onClose={() => setStudentStatsOpen(false)} />
       )}
-      {revenueOpen && (
+      {revenueOpen && showRevenue && (
         <RevenueModal revenue={revenue} onClose={() => setRevenueOpen(false)} />
       )}
       {scheduleOpen && (

@@ -43,11 +43,26 @@ permissions are read — so a new module needs its defaults written there.
 | Self-service | `LEAVES`, `CLAIMS`, `POLICIES`, `TRAINING` | Pages every employee uses |
 | MIS reports | `MIS_EMP_DIRECTORY`, `MIS_SALARY_STRUCT`, `MIS_SALARY_DISB`, `MIS_LEAVE_RECORDS`, `MIS_HOLIDAYS`, `MIS_CLAIMS` | One card each; the matrix is the **only** control (no role bypass) |
 | Academics | `ACA_OVERVIEW`, `ACA_BATCH`, `ACA_SUBJECT`, `ACA_SETTINGS`, `STU_PROFILE`, `STU_ADMISSION`, `STU_ATTENDANCE`, `STU_ASSIGNMENT`, `STU_ASSESSMENT`, `STU_TIMETABLE` | Every role except Super Admin — **HR included** — goes through the matrix |
+| Student fees & revenue | `STU_FEES`, `REVENUE` | `STU_FEES`: a student's fee, discount, payments, refunds and instalments (`/students/:id/payment-logs\|refunds\|instalments` are gated on it instead of `STU_PROFILE`; `GET /students/:id` drops fee fields and returns `feesHidden: true` without View; create/update/import refuse fee values without Create/Edit), plus rupee figures on the Academics Overview. Split out of `STU_PROFILE`: on first backfill each role's row copies its `STU_PROFILE` view/create/edit/delete. `REVENUE`: the Revenue page (`/api/v1/revenue/*`); Super Admin only by default (HR could reach the API before, though the page was only linked for Super Admin) |
 | Administration | `ADM_DEPARTMENTS`, `ADM_DESIGNATIONS`, `ADM_LEAVE_POLICIES`, `ADM_WORK_LOCATIONS`, `ADM_CLAIM_TYPES` | One per tab, so a single tab can be delegated |
 | Role management | `ADM_CUSTOM_ROLES`, `ADM_ROLES` | Custom Roles tab (Create / Edit / Delete a role) and Roles & Permissions (View / Edit the matrix). **Custom roles only** — the API refuses them for HR / Dept Head / Employee, and the matrix's bulk "select all" toggles skip both rows. A holder of `ADM_ROLES` → Edit can grant their own role anything, so treat it as near-Super-Admin. What stays out of reach: the Super Admin row, giving or removing the `SUPER_ADMIN` role (profile edit and New Employee both require a Super Admin), Reset to Defaults, and deleting the role you hold |
 | Exams | `EXAMS` | View = exam board, all exams, settings read-only; Edit = set up exams and reassign (Executive level). Controller powers and editing exam settings are never granted by the matrix. Subject heads and exam types/timings are editable by Super Admin, exam-team Controllers, and anyone named Controller on any exam; the exam team itself is Super Admin only. Per-person read-only access = Exam team role `VIEWER` |
 | Resources | `RESOURCES` | View = open library; Create = add own; Edit/Delete/Approve(Hide) = moderate others' |
 | Vendors | `VENDORS`, `VENDOR_PAYMENTS` | `VENDORS`: View = registry; Create = register (and fix own until approved); Edit = any vendor's details/documents; Approve = approve onboarding, (de)activate; Delete = vendor with no payments. `VENDOR_PAYMENTS`: Create = raise requests (always see own); **Approve = the approving authority**; **Edit = Accounts, records payments**; View = all requests; Delete = void a payment entry. Defaults: Super Admin only — nobody else gains access on deploy. Full bank account numbers only for Vendors Edit/Approve or Payments Edit/Approve. Rules in `BUSINESS_RULES.md` §8 |
+
+### Financial data — only the Super Admin changes who has it
+`FINANCE_MODULES` in `apps/api/src/utils/permissions.ts` (mirrored in `apps/web/src/hooks/usePermissions.ts`):
+`EMP_SALARY`, `EMP_BANK`, `EMP_PAYOUT`, `MIS_SALARY_STRUCT`, `MIS_SALARY_DISB`, `STU_FEES`, `REVENUE`,
+`VENDORS`, `VENDOR_PAYMENTS`. Existing grants were left as they were (2026-12-29 decision); from then on
+a non–Super Admin, even one holding `ADM_ROLES` / `ADM_CUSTOM_ROLES`, gets 403 for:
+- editing any of these rows in Roles & Permissions (the matrix shows them read-only and bulk toggles skip them);
+- changing the department list of, or deleting, a custom role that holds any of them (department access decides whose pay a role reaches);
+- creating an employee directly in a role that holds any of them (`POST /employees`), e.g. HR can no longer create an HR Admin;
+- naming a plain employee a department head (which promotes them to `DEPT_HEAD`) if `DEPT_HEAD` holds any of them.
+
+"Holds" = any of View / Create / Edit / Delete / Approve ticked (`roleHoldsFinanceAccess`); Appraise is
+not read by any route so it doesn't count, and `EMPLOYEE`'s own-record `EMP_SALARY/BANK/PAYOUT` rows are
+self-service. Employees always see their own salary and bank details and students their own fees.
 
 **Helpers** (`apps/api/src/utils/permissions.ts`): `hasPermission(user, module, action)`,
 `hasAnyPermission`, `requirePermission(module, action)` (route preHandler), `isCustomRole(role)`,
@@ -65,7 +80,8 @@ Rule in `apps/api/src/utils/fileAccess.ts`, applied by the handler in `server.ts
 
 ### Things that are deliberately *not* in the matrix (Super Admin only)
 Administration → Notifications channel toggles, Reset to Defaults on the permission matrix, assigning
-the `SUPER_ADMIN` role, Revenue, Student Feedback, the unfiltered Academics view.
+the `SUPER_ADMIN` role, Student Feedback, the unfiltered Academics view. (Revenue moved into the matrix
+as `REVENUE` in 2026-12, locked to the Super Admin like the other financial modules.)
 
 ### Super Admin + HR only, also deliberately outside the matrix
 Force-cancel and permanent delete of leaves/claims, and the Deletion Log (`/api/v1/audit-logs`) that

@@ -2,14 +2,14 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "@cadb/db";
 import { authenticate } from "../../middleware/authenticate.js";
 import { fullName } from "../../utils/name.js";
+import { hasPermission } from "../../utils/permissions.js";
+import type { JwtPayload } from "@cadb/types";
 
-function requireAdmin(request: any, reply: any): boolean {
-  const role = request.user?.role;
-  if (!["SUPER_ADMIN", "HR_ADMIN"].includes(role)) {
-    reply.status(403).send({ success: false, error: "Insufficient permissions" });
-    return false;
-  }
-  return true;
+/** The Revenue report is financial data: module REVENUE, handed out by the Super Admin only. */
+async function requireAdmin(request: any, reply: any): Promise<boolean> {
+  if (await hasPermission(request.user as JwtPayload, "REVENUE", "canView")) return true;
+  reply.status(403).send({ success: false, error: "Insufficient permissions" });
+  return false;
 }
 
 export async function revenueRoutes(fastify: FastifyInstance) {
@@ -18,7 +18,7 @@ export async function revenueRoutes(fastify: FastifyInstance) {
   // ── FILTER METADATA ────────────────────────────────────────────────────────
 
   fastify.get("/meta", async (request, reply) => {
-    if (!requireAdmin(request, reply)) return;
+    if (!(await requireAdmin(request, reply))) return;
 
     const [academicYears, batches, schools] = await Promise.all([
       prisma.academicYear.findMany({
@@ -49,7 +49,7 @@ export async function revenueRoutes(fastify: FastifyInstance) {
   //   dateTo        — filter by student.admissionDate <=
 
   fastify.get("/report", async (request, reply) => {
-    if (!requireAdmin(request, reply)) return;
+    if (!(await requireAdmin(request, reply))) return;
 
     const { academicYear, batchId, schoolId, dateFrom, dateTo } = request.query as any;
 

@@ -77,8 +77,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   const SYSTEM_DIR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "DEPT_HEAD"];
   const canViewDirectory = SYSTEM_DIR_ROLES.includes(role)
     || (role !== "EMPLOYEE" && (permissions["EMP_PROFILE"]?.canView ?? false));
-  // Super-admin-only surfaces (Student Feedback, Revenue, the unfiltered Academics
-  // view). These are deliberately NOT permission-configurable.
+  // Super-admin-only surfaces (Student Feedback, the unfiltered Academics view). These
+  // are deliberately NOT permission-configurable. Revenue follows the REVENUE grant.
   const canViewAdmin = role === "SUPER_ADMIN";
   // The Administration section itself is per-tab configurable: the link shows if the
   // role can view at least one tab. Which tabs appear is decided inside the page.
@@ -174,7 +174,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       ...(examMe?.canManageSetup && !examMe?.canViewBoard ? [{ name: "Exam Settings", href: "/dashboard/exams/settings", icon: Settings2 }] : []),
     ] },
     { key: "finance", label: "Finance & Reports", icon: BarChart3, items: [
-      ...(canViewAdmin ? [{ name: "Revenue",     href: "/dashboard/revenue", icon: IndianRupee }] : []),
+      ...(permissions.REVENUE?.canView ? [{ name: "Revenue",     href: "/dashboard/revenue", icon: IndianRupee }] : []),
       ...(canViewMIS   ? [{ name: "MIS Reports", href: "/dashboard/mis",     icon: BarChart3   }] : []),
       ...(canViewVendors        ? [{ name: "Vendors",         href: "/dashboard/vendors",          icon: Store    }] : []),
       ...(canViewVendorPayments ? [{ name: "Vendor Payments", href: "/dashboard/vendors/payments", icon: Banknote }] : []),
