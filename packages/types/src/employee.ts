@@ -45,6 +45,7 @@ export interface EmployeeListItem {
   employmentType: string;
   joiningDate: string;
   photoUrl: string | null;
+  workLocation: string | null;
   department: { id: string; name: string; code: string };
   designation: { id: string; title: string };
   profileComplete: boolean;

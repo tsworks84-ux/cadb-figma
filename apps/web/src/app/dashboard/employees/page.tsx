@@ -394,6 +394,63 @@ const EMPLOYMENT_TYPES = ["FULL_TIME", "PART_TIME", "CONTRACT", "VISITING", "INT
 const CURRENT_STATUSES = ["DRAFT", "ACTIVE", "PROBATION", "ON_LEAVE", "NOTICE_PERIOD"];
 const ARCHIVED_STATUSES = ["TERMINATED", "RESIGNED", "RETIRED", "EXITED"];
 
+// ── Column filters ────────────────────────────────────────────────────────────
+
+const FILTER_FIELD =
+  "w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs font-normal normal-case tracking-normal text-gray-700 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none";
+
+function FilterText({ value, onChange, placeholder, type = "text", label }: {
+  value: string; onChange: (v: string) => void; placeholder: string; type?: string; label: string;
+}) {
+  return (
+    <input
+      type={type}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      aria-label={label}
+      title={type === "date" ? placeholder : undefined}
+      className={FILTER_FIELD}
+    />
+  );
+}
+
+/** A native select ignores most box styling, so it is appearance-none plus our own chevron. */
+function FilterSelect({ value, onChange, options, placeholder, label }: {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+  placeholder: string;
+  label: string;
+}) {
+  return (
+    <div className="relative">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={label}
+        className={`${FILTER_FIELD} appearance-none pr-6 ${value ? "text-gray-700" : "text-gray-400"}`}
+      >
+        <option value="">{placeholder}</option>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-gray-400" />
+    </div>
+  );
+}
+
+/** Typing in a text filter shouldn't fire a request per keystroke. */
+function useDebounced<T>(value: T, ms = 300): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+const pretty = (s: string) => s.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+
 export default function EmployeesPage() {
   const router = useRouter();
   const { user } = useAuthStore();
@@ -422,8 +479,16 @@ export default function EmployeesPage() {
   const [designationId, setDesignationId] = useState("");
   const [employmentType, setEmploymentType] = useState("");
   const [gender, setGender] = useState("");
-  const [incompleteOnly, setIncompleteOnly] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
+  const [nameFilter, setNameFilter] = useState("");
+  const [codeFilter, setCodeFilter] = useState("");
+  const [workLocation, setWorkLocation] = useState(""); // a location name, or "__none__"
+  const [joinedFrom, setJoinedFrom] = useState("");
+  const [joinedTo, setJoinedTo] = useState("");
+  const [profile, setProfile] = useState(""); // "" | "complete" | "incomplete"
+  // The filter row under the column headers is open by default.
+  const [showFilters, setShowFilters] = useState(true);
+  const debouncedName = useDebounced(nameFilter.trim());
+  const debouncedCode = useDebounced(codeFilter.trim());
 
   // Bulk selection
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -436,10 +501,16 @@ export default function EmployeesPage() {
   // absolutely positioned dropdown would be clipped — anchor it to the viewport.
   const [rowMenu, setRowMenu] = useState<{ emp: EmployeeListItem; x: number; y: number; yTop: number } | null>(null);
 
-  const activeFilterCount = [status, departmentId, designationId, employmentType, gender, incompleteOnly ? "1" : ""].filter(Boolean).length;
+  const activeFilterCount = [
+    status, departmentId, designationId, employmentType, gender,
+    nameFilter.trim(), codeFilter.trim(), workLocation, joinedFrom, joinedTo, profile,
+  ].filter(Boolean).length;
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["employees", view, page, search, status, departmentId, designationId, employmentType, gender],
+    queryKey: [
+      "employees", view, page, search, status, departmentId, designationId, employmentType, gender,
+      debouncedName, debouncedCode, workLocation, joinedFrom, joinedTo, profile,
+    ],
     queryFn: () =>
       api.get<{ success: boolean; data: EmployeeListItem[]; meta: any }>("/api/v1/employees", {
         params: {
@@ -450,6 +521,12 @@ export default function EmployeesPage() {
           ...(designationId && { designationId }),
           ...(employmentType && { employmentType }),
           ...(gender && { gender }),
+          ...(debouncedName && { name: debouncedName }),
+          ...(debouncedCode && { code: debouncedCode }),
+          ...(workLocation && { workLocation }),
+          ...(joinedFrom && { joinedFrom }),
+          ...(joinedTo && { joinedTo }),
+          ...(profile && { profile }),
         },
       }).then((r) => r.data),
     placeholderData: (prev) => prev,
@@ -457,17 +534,18 @@ export default function EmployeesPage() {
     retry: 2,
   });
 
-  // Size of the other tab, for its label.
-  const { data: otherCount } = useQuery({
-    queryKey: ["employees", "count", view === "archived" ? "current" : "archived"],
+  // Unfiltered size of each tab, for the tab labels and the header line, so a
+  // column filter narrows the table without changing how many people there are.
+  const countFor = (v: "current" | "archived") => ({
+    queryKey: ["employees", "count", v],
     queryFn: () =>
-      api.get("/api/v1/employees", { params: { page: 1, limit: 1, ...(view === "current" && { view: "archived" }) } })
+      api.get("/api/v1/employees", { params: { page: 1, limit: 1, ...(v === "archived" && { view: "archived" }) } })
         .then((r) => r.data.meta?.total as number),
     enabled: !!user?.id,
     staleTime: 60 * 1000,
   });
-  const activeTotal = view === "current" ? data?.meta?.total : otherCount;
-  const archivedTotal = view === "archived" ? data?.meta?.total : otherCount;
+  const { data: activeTotal } = useQuery(countFor("current"));
+  const { data: archivedTotal } = useQuery(countFor("archived"));
   const switchView = (v: "current" | "archived") => {
     if (v === view) return;
     setView(v); setStatus(""); setPage(1); setSelected(new Set());
@@ -489,6 +567,12 @@ export default function EmployeesPage() {
   const { data: designations } = useQuery({
     queryKey: ["designations"],
     queryFn: () => api.get("/api/v1/designations").then((r) => r.data.data),
+    staleTime: Infinity,
+  });
+
+  const { data: workLocations } = useQuery({
+    queryKey: ["work-locations"],
+    queryFn: () => api.get("/api/v1/work-locations").then((r) => r.data.data as { id: string; name: string }[]),
     staleTime: Infinity,
   });
 
@@ -537,8 +621,13 @@ export default function EmployeesPage() {
   }
 
   function clearFilters() {
-    setStatus(""); setDepartmentId(""); setDesignationId(""); setEmploymentType(""); setGender(""); setIncompleteOnly(false); setSearch(""); setPage(1);
+    setStatus(""); setDepartmentId(""); setDesignationId(""); setEmploymentType(""); setGender("");
+    setNameFilter(""); setCodeFilter(""); setWorkLocation(""); setJoinedFrom(""); setJoinedTo(""); setProfile("");
+    setSearch(""); setPage(1);
   }
+
+  // Every filter change goes back to page 1.
+  const setter = (fn: (v: string) => void) => (v: string) => { fn(v); setPage(1); };
 
   const handleRowClick = useCallback((e: React.MouseEvent, id: string) => {
     // Don't navigate if clicking checkbox or action elements
@@ -575,7 +664,7 @@ export default function EmployeesPage() {
 
   // The menu is anchored to a row, so anything that reshuffles the rows
   // (paging, searching, filtering) has to dismiss it.
-  useEffect(() => { setRowMenu(null); }, [page, search, status, departmentId, designationId, employmentType, gender, incompleteOnly]);
+  useEffect(() => { setRowMenu(null); }, [page, search, status, departmentId, designationId, employmentType, gender, debouncedName, debouncedCode, workLocation, joinedFrom, joinedTo, profile]);
 
   function askRow(action: ModalAction, emp: EmployeeListItem) {
     setRowMenu(null);
@@ -627,7 +716,7 @@ export default function EmployeesPage() {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">Employees</h1>
-              <p className="text-sm text-gray-500">{data?.meta?.total ?? 0} {view === "archived" ? "archived" : "active"} employees</p>
+              <p className="text-sm text-gray-500">{(view === "archived" ? archivedTotal : activeTotal) ?? 0} {view === "archived" ? "archived" : "active"} employees</p>
             </div>
           </div>
         </div>
@@ -735,9 +824,9 @@ export default function EmployeesPage() {
       )}
 
       {/* Incomplete profiles alert */}
-      {isAdmin && incompleteCount > 0 && !incompleteOnly && (
+      {isAdmin && incompleteCount > 0 && profile === "" && (
         <button
-          onClick={() => setIncompleteOnly(true)}
+          onClick={() => { setProfile("incomplete"); setShowFilters(true); setPage(1); }}
           className="w-full flex items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-left hover:bg-orange-100 transition-colors"
         >
           <div className="flex items-center gap-3">
@@ -826,14 +915,6 @@ export default function EmployeesPage() {
             />
           </div>
           <div className="flex gap-2">
-            <select
-              value={departmentId}
-              onChange={(e) => { setDepartmentId(e.target.value); setPage(1); }}
-              className="flex-1 sm:flex-none px-3 py-2 border border-gray-200 rounded-md text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">All Departments</option>
-              {departments?.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
             <button
               onClick={() => setShowFilters((v) => !v)}
               className={`p-2 border rounded-md text-gray-600 hover:bg-gray-50 flex items-center gap-1.5 text-sm font-medium ${
@@ -841,112 +922,31 @@ export default function EmployeesPage() {
               }`}
             >
               <Filter className="h-4 w-4" />
+              <span>{showFilters ? "Hide filters" : "Filters"}</span>
               {activeFilterCount > 0 && (
                 <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white">
                   {activeFilterCount}
                 </span>
               )}
             </button>
+            {activeFilterCount > 0 && data?.meta && (
+              <span className="self-center whitespace-nowrap text-xs text-gray-500">
+                <span className="font-semibold text-gray-800">{data.meta.total}</span> {data.meta.total === 1 ? "match" : "matches"}
+              </span>
+            )}
             {activeFilterCount > 0 && (
-              <button onClick={clearFilters} className="p-2 border border-gray-200 rounded-md text-gray-500 hover:bg-gray-50">
-                <X className="h-4 w-4" />
+              <button onClick={clearFilters} className="p-2 border border-gray-200 rounded-md text-gray-500 hover:bg-gray-50 flex items-center gap-1 text-sm" title="Clear all filters">
+                <X className="h-4 w-4" /> <span className="hidden sm:inline">Clear</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Filter panel */}
-      {showFilters && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
-          {/* Status */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Status</label>
-            <select
-              value={status}
-              onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-              className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">All</option>
-              {(view === "archived" ? ARCHIVED_STATUSES : CURRENT_STATUSES).map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
-            </select>
-          </div>
-
-          {/* Department */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Department</label>
-            <select
-              value={departmentId}
-              onChange={(e) => { setDepartmentId(e.target.value); setPage(1); }}
-              className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">All</option>
-              {departments?.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </div>
-
-          {/* Designation */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Designation</label>
-            <select
-              value={designationId}
-              onChange={(e) => { setDesignationId(e.target.value); setPage(1); }}
-              className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">All</option>
-              {designations?.map((d: any) => <option key={d.id} value={d.id}>{d.title}</option>)}
-            </select>
-          </div>
-
-          {/* Employment Type */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Type</label>
-            <select
-              value={employmentType}
-              onChange={(e) => { setEmploymentType(e.target.value); setPage(1); }}
-              className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">All</option>
-              {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
-            </select>
-          </div>
-
-          {/* Gender */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Gender</label>
-            <select
-              value={gender}
-              onChange={(e) => { setGender(e.target.value); setPage(1); }}
-              className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">All</option>
-              <option value="MALE">Male</option>
-              <option value="FEMALE">Female</option>
-              <option value="OTHER">Other</option>
-            </select>
-          </div>
-
-          {/* Profile completeness */}
-          {isAdmin && (
-            <div className="flex items-end">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={incompleteOnly}
-                  onChange={(e) => { setIncompleteOnly(e.target.checked); setPage(1); }}
-                  className="h-4 w-4 rounded border-gray-300 text-orange-600 focus:ring-orange-500 cursor-pointer"
-                />
-                <span className="text-sm text-gray-600">Incomplete profiles only</span>
-              </label>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Table */}
       <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px]">
+        <table className="w-full min-w-[1100px]">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
               {isAdmin && (
@@ -965,18 +965,105 @@ export default function EmployeesPage() {
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Code</th>
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Department</th>
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Designation</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Location</th>
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Type</th>
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Joined</th>
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Status</th>
               {isAdmin && <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Profile</th>}
               <th className="px-4 py-3 w-10" />
             </tr>
+            {showFilters && (
+              <tr className="border-b border-gray-200 bg-white align-top">
+                {isAdmin && <th className="w-10 px-4 py-2" />}
+                <th className="px-3 py-2 min-w-[170px]">
+                  <div className="flex flex-col gap-1">
+                    <FilterText label="Filter by name or email" value={nameFilter} onChange={setter(setNameFilter)} placeholder="Name or email" />
+                    <FilterSelect
+                      label="Filter by gender"
+                      value={gender}
+                      onChange={setter(setGender)}
+                      placeholder="Any gender"
+                      options={[{ value: "MALE", label: "Male" }, { value: "FEMALE", label: "Female" }, { value: "OTHER", label: "Other" }]}
+                    />
+                  </div>
+                </th>
+                <th className="px-3 py-2 min-w-[100px]">
+                  <FilterText label="Filter by code" value={codeFilter} onChange={setter(setCodeFilter)} placeholder="Code" />
+                </th>
+                <th className="px-3 py-2 min-w-[130px]">
+                  <FilterSelect
+                    label="Filter by department"
+                    value={departmentId}
+                    onChange={setter(setDepartmentId)}
+                    placeholder="All"
+                    options={(departments ?? []).map((d: any) => ({ value: d.id, label: d.name }))}
+                  />
+                </th>
+                <th className="px-3 py-2 min-w-[130px]">
+                  <FilterSelect
+                    label="Filter by designation"
+                    value={designationId}
+                    onChange={setter(setDesignationId)}
+                    placeholder="All"
+                    options={(designations ?? []).map((d: any) => ({ value: d.id, label: d.title }))}
+                  />
+                </th>
+                <th className="px-3 py-2 min-w-[130px]">
+                  <FilterSelect
+                    label="Filter by location"
+                    value={workLocation}
+                    onChange={setter(setWorkLocation)}
+                    placeholder="All"
+                    options={[
+                      ...(workLocations ?? []).map((l) => ({ value: l.name, label: l.name })),
+                      { value: "__none__", label: "Not set" },
+                    ]}
+                  />
+                </th>
+                <th className="px-3 py-2 min-w-[110px]">
+                  <FilterSelect
+                    label="Filter by employment type"
+                    value={employmentType}
+                    onChange={setter(setEmploymentType)}
+                    placeholder="All"
+                    options={EMPLOYMENT_TYPES.map((t) => ({ value: t, label: pretty(t) }))}
+                  />
+                </th>
+                <th className="px-3 py-2 min-w-[130px]">
+                  <div className="flex flex-col gap-1">
+                    <FilterText label="Joined from" type="date" value={joinedFrom} onChange={setter(setJoinedFrom)} placeholder="Joined from" />
+                    <FilterText label="Joined to" type="date" value={joinedTo} onChange={setter(setJoinedTo)} placeholder="Joined to" />
+                  </div>
+                </th>
+                <th className="px-3 py-2 min-w-[120px]">
+                  <FilterSelect
+                    label="Filter by status"
+                    value={status}
+                    onChange={setter(setStatus)}
+                    placeholder="All"
+                    options={(view === "archived" ? ARCHIVED_STATUSES : CURRENT_STATUSES).map((st) => ({ value: st, label: pretty(st) }))}
+                  />
+                </th>
+                {isAdmin && (
+                  <th className="px-3 py-2 min-w-[110px]">
+                    <FilterSelect
+                      label="Filter by profile completeness"
+                      value={profile}
+                      onChange={setter(setProfile)}
+                      placeholder="All"
+                      options={[{ value: "complete", label: "Complete" }, { value: "incomplete", label: "Incomplete" }]}
+                    />
+                  </th>
+                )}
+                <th className="px-3 py-2" />
+              </tr>
+            )}
           </thead>
           <tbody className="divide-y divide-gray-200">
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i}>
-                  {Array.from({ length: isAdmin ? 10 : 8 }).map((_, j) => (
+                  {Array.from({ length: isAdmin ? 11 : 9 }).map((_, j) => (
                     <td key={j} className="px-4 py-4">
                       <div className="h-4 bg-gray-100 rounded animate-pulse" />
                     </td>
@@ -985,20 +1072,19 @@ export default function EmployeesPage() {
               ))
             ) : isError ? (
               <tr>
-                <td colSpan={isAdmin ? 10 : 8} className="px-6 py-16 text-center text-sm text-gray-400">
+                <td colSpan={isAdmin ? 11 : 9} className="px-6 py-16 text-center text-sm text-gray-400">
                   Failed to load employees.{" "}
                   <button onClick={() => refetch()} className="text-blue-600 hover:underline">Try again</button>
                 </td>
               </tr>
             ) : employees.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 10 : 8} className="px-6 py-16 text-center text-sm text-gray-400">
+                <td colSpan={isAdmin ? 11 : 9} className="px-6 py-16 text-center text-sm text-gray-400">
                   No employees found.{activeFilterCount > 0 && " Try clearing some filters."}
                 </td>
               </tr>
             ) : (
               employees
-                .filter((e) => !incompleteOnly || !e.profileComplete)
                 .map((emp) => {
                   const score = emp.profileScore ?? 0;
                   const total = emp.profileTotal ?? 7;
@@ -1037,6 +1123,7 @@ export default function EmployeesPage() {
                     <td className="px-4 py-4 text-sm text-gray-600 font-mono">{emp.employeeCode}</td>
                     <td className="px-4 py-4 text-sm text-gray-600">{emp.department.name}</td>
                     <td className="px-4 py-4 text-sm text-gray-600">{emp.designation.title}</td>
+                    <td className="px-4 py-4 text-sm text-gray-600">{emp.workLocation || <span className="text-gray-300">—</span>}</td>
                     <td className="px-4 py-4">
                       <span className={`px-2 py-1 rounded text-xs font-medium ${
                         emp.employmentType === "FULL_TIME" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-700"

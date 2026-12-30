@@ -11,8 +11,76 @@ import {
   CheckCircle, AlertCircle, User, Pencil, AlertTriangle,
   Megaphone, Info, Pin, TrendingUp, TrendingDown,
   Users, Briefcase, Headphones, BarChart2, UserCheck, FileText,
-  Activity, Star, ChevronRight, CalendarDays,
+  Activity, Star, ChevronRight, CalendarDays, ChevronDown,
 } from "lucide-react";
+
+// ── Notice Board ──────────────────────────────────────────────────────────────
+
+/**
+ * Starts collapsed: only the header and a one-line count show until the user
+ * clicks it, so the notices don't push the rest of the dashboard down.
+ */
+function NoticeBoard({ announcements }: { announcements: Announcement[] }) {
+  const [open, setOpen] = useState(false);
+  const urgent = announcements.filter((a) => a.type === "URGENT").length;
+  const summary = `${announcements.length} notice${announcements.length === 1 ? "" : "s"}` +
+    (urgent > 0 ? ` · ${urgent} urgent` : "");
+
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+      <div className={`flex items-center gap-3 px-5 py-4 ${open ? "border-b border-gray-100" : ""}`}>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="flex flex-1 min-w-0 items-center gap-2 text-left"
+        >
+          <Megaphone className="h-4 w-4 text-blue-600 shrink-0" />
+          <span className="font-semibold text-gray-900">Notice Board</span>
+          <span className={`text-xs truncate ${urgent > 0 ? "text-red-600 font-medium" : "text-gray-500"}`}>{summary}</span>
+          <ChevronDown className={`h-4 w-4 text-gray-400 shrink-0 ml-auto transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        <Link href="/dashboard/announcements" className="text-xs text-blue-600 hover:underline shrink-0">View all →</Link>
+      </div>
+      {open && (
+        <>
+          <div className="divide-y divide-gray-50">
+            {announcements.slice(0, 3).map((a) => {
+              const meta = ANN_META[a.type];
+              const Icon = meta.icon;
+              return (
+                <div key={a.id} className={`flex items-start gap-3 px-4 py-3.5 border-l-4 ${meta.border} ${meta.bg}`}>
+                  {a.pinned && <Pin className="h-3.5 w-3.5 text-blue-400 shrink-0 mt-0.5" />}
+                  <Icon className={`h-4 w-4 shrink-0 mt-0.5 ${meta.iconColor}`} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-gray-900">{a.title}</p>
+                      {a.type !== "GENERAL" && (
+                        <span className={`text-xs px-1.5 py-0.5 rounded-full font-medium ${meta.badge}`}>{a.type}</span>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-600 mt-0.5 line-clamp-2">{a.body}</p>
+                    <p className="text-[11px] text-gray-400 mt-1">
+                      {a.postedBy.firstName} {a.postedBy.lastName} · {formatDate(a.createdAt)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {announcements.length > 3 && (
+            <Link
+              href="/dashboard/announcements"
+              className="flex items-center justify-center px-4 py-2.5 text-xs text-blue-600 hover:bg-blue-50 transition-colors border-t border-gray-100"
+            >
+              +{announcements.length - 3} more notices →
+            </Link>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 // ── Super Admin Dashboard ──────────────────────────────────────────────────────
 
@@ -550,49 +618,8 @@ export default function HomeDashboardPage() {
         </Link>
       )}
 
-      {/* Notice Board */}
-      {announcements && announcements.length > 0 && (
-        <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-            <h2 className="font-semibold text-gray-900 flex items-center gap-2">
-              <Megaphone className="h-4 w-4 text-blue-600" /> Notice Board
-            </h2>
-            <Link href="/dashboard/announcements" className="text-xs text-blue-600 hover:underline">View all →</Link>
-          </div>
-          <div className="divide-y divide-gray-50">
-            {announcements.slice(0, 3).map((a) => {
-              const meta = ANN_META[a.type];
-              const Icon = meta.icon;
-              return (
-                <div key={a.id} className={`flex items-start gap-3 px-4 py-3.5 border-l-4 ${meta.border} ${meta.bg}`}>
-                  {a.pinned && <Pin className="h-3.5 w-3.5 text-blue-400 shrink-0 mt-0.5" />}
-                  <Icon className={`h-4 w-4 shrink-0 mt-0.5 ${meta.iconColor}`} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-gray-900">{a.title}</p>
-                      {a.type !== "GENERAL" && (
-                        <span className={`text-xs px-1.5 py-0.5 rounded-full font-medium ${meta.badge}`}>{a.type}</span>
-                      )}
-                    </div>
-                    <p className="text-xs text-gray-600 mt-0.5 line-clamp-2">{a.body}</p>
-                    <p className="text-[11px] text-gray-400 mt-1">
-                      {a.postedBy.firstName} {a.postedBy.lastName} · {formatDate(a.createdAt)}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          {announcements.length > 3 && (
-            <Link
-              href="/dashboard/announcements"
-              className="flex items-center justify-center px-4 py-2.5 text-xs text-blue-600 hover:bg-blue-50 transition-colors border-t border-gray-100"
-            >
-              +{announcements.length - 3} more notices →
-            </Link>
-          )}
-        </div>
-      )}
+      {/* Notice Board — collapsed until clicked */}
+      {announcements && announcements.length > 0 && <NoticeBoard announcements={announcements} />}
 
       {/* Quick stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

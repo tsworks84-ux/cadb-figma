@@ -410,6 +410,13 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     const archivedView = query.view === "archived";
     const employmentType = query.employmentType;
     const gender = query.gender;
+    // Per-column filters on the Employees table.
+    const nameFilter = (query.name ?? "").trim();
+    const codeFilter = (query.code ?? "").trim();
+    const workLocation = query.workLocation; // a location name, or "__none__" for not set
+    const joinedFrom = query.joinedFrom;     // YYYY-MM-DD, inclusive
+    const joinedTo = query.joinedTo;         // YYYY-MM-DD, inclusive
+    const profile = query.profile;           // "complete" | "incomplete"
 
     // Resolve the department scope for non-admin roles
     let scopedDeptIds: string[] | null = null;
@@ -476,26 +483,59 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     if (employmentType) andConditions.push({ employmentType: employmentType as any });
     if (gender)        andConditions.push({ gender: gender as any });
 
+    // Name: every word must match the first name, last name or email, so
+    // "Madhulika Singh" finds her even though no single field holds both words.
+    for (const word of nameFilter.split(/\s+/).filter(Boolean)) {
+      andConditions.push({
+        OR: [
+          { firstName: { contains: word, mode: "insensitive" as const } },
+          { lastName:  { contains: word, mode: "insensitive" as const } },
+          { email:     { contains: word, mode: "insensitive" as const } },
+        ],
+      });
+    }
+    if (codeFilter) andConditions.push({ employeeCode: { contains: codeFilter, mode: "insensitive" as const } });
+    if (workLocation === "__none__") {
+      andConditions.push({ OR: [{ workLocation: null }, { workLocation: "" }] });
+    } else if (workLocation) {
+      andConditions.push({ workLocation });
+    }
+    const dayStart = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T00:00:00.000Z`) : null);
+    const from = joinedFrom ? dayStart(joinedFrom) : null;
+    const toStart = joinedTo ? dayStart(joinedTo) : null;
+    if (from) andConditions.push({ joiningDate: { gte: from } });
+    if (toStart) andConditions.push({ joiningDate: { lt: new Date(toStart.getTime() + 86_400_000) } });
+
     const where: any = { AND: andConditions };
 
+    const select = {
+      id: true, employeeCode: true, firstName: true, lastName: true,
+      email: true, personalPhone: true, personalEmail: true, gender: true, status: true,
+      employmentType: true, joiningDate: true, photoUrl: true, workLocation: true,
+      departmentId: true, designationId: true,
+      department: { select: { id: true, name: true, code: true } },
+      designation: { select: { id: true, title: true } },
+      dateOfBirth: true, bloodGroup: true, maritalStatus: true,
+      currentAddress: true, emergencyContactName: true,
+      emergencyContactPhone: true, emergencyRelation: true,
+    } as const;
+
+    // Profile completeness is computed, not stored, so that filter can't go in
+    // the SQL. Fetch every match, filter, then page in memory (the directory
+    // is a few hundred people at most).
+    if (profile === "complete" || profile === "incomplete") {
+      const all = (await prisma.employee.findMany({ where, orderBy: { createdAt: "desc" }, select }))
+        .map((e) => ({ ...e, ...profileCompleteness(e as any) }))
+        .filter((e) => e.profileComplete === (profile === "complete"));
+      return reply.send({
+        success: true,
+        data: all.slice(skip, skip + limit),
+        meta: { total: all.length, page, limit, totalPages: Math.ceil(all.length / limit) },
+      });
+    }
+
     const [raw, total] = await Promise.all([
-      prisma.employee.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true, employeeCode: true, firstName: true, lastName: true,
-          email: true, personalPhone: true, personalEmail: true, gender: true, status: true,
-          employmentType: true, joiningDate: true, photoUrl: true,
-          departmentId: true, designationId: true,
-          department: { select: { id: true, name: true, code: true } },
-          designation: { select: { id: true, title: true } },
-          dateOfBirth: true, bloodGroup: true, maritalStatus: true,
-          currentAddress: true, emergencyContactName: true,
-          emergencyContactPhone: true, emergencyRelation: true,
-        },
-      }),
+      prisma.employee.findMany({ where, skip, take: limit, orderBy: { createdAt: "desc" }, select }),
       prisma.employee.count({ where }),
     ]);
 
