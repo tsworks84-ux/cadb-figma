@@ -23,6 +23,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, PieChart, Pie, Cell,
 } from "recharts";
 import { fullName } from "@/lib/utils";
+import { currentAcademicYearName } from "@/lib/academicYear";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -1891,11 +1892,11 @@ function SchedulePage() {
 
   useEffect(() => {
     if (filterYear || years.length === 0) return;
-    const active = years.find((y) => y.isActive && !y.isArchived) ?? years.find((y) => !y.isArchived);
-    if (active) setFilterYear(active.name);
+    const current = currentAcademicYearName(years);
+    if (current) setFilterYear(current);
   }, [years]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const defaultYear = years.find((y) => y.isActive && !y.isArchived)?.name ?? years.find((y) => !y.isArchived)?.name ?? "";
+  const defaultYear = currentAcademicYearName(years);
 
   const params = new URLSearchParams();
   if (view !== "ALL")         params.set("view",         view);

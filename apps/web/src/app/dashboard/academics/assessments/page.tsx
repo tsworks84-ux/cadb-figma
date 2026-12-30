@@ -22,6 +22,7 @@ import { EXAM_PRESETS, PRESET_LABELS, resolveSubjectId, type ExamPreset } from "
 
 import { D, inputBase, DInput, DSelect, DTextarea, DBtn, DField, SCard } from "./formKit";
 import { StructureEditor, emptyPaper, layoutToPapers, papersToLayout, legacyPapers, validatePapers, presetToLayout, type PaperF } from "./ExamStructure";
+import { currentAcademicYearName } from "@/lib/academicYear";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fmtDate(iso: string) { try { return format(parseISO(iso), "dd MMM yyyy"); } catch { return iso; } }
@@ -743,11 +744,11 @@ function AssessmentsPage() {
 
   useEffect(() => {
     if (filterYear || years.length === 0) return;
-    const active = years.find((y) => y.isActive && !y.isArchived) ?? years.find((y) => !y.isArchived);
-    if (active) setFilterYear(active.name);
+    const current = currentAcademicYearName(years);
+    if (current) setFilterYear(current);
   }, [years]); // eslint-disable-line
 
-  const defaultYear = years.find((y) => y.isActive && !y.isArchived)?.name ?? years.find((y) => !y.isArchived)?.name ?? "";
+  const defaultYear = currentAcademicYearName(years);
 
   const params = new URLSearchParams();
   if (search)                 params.set("search",       search);

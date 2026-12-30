@@ -9,6 +9,7 @@ import { X, Archive, ArchiveRestore, Trash2, Pencil, Check, ChevronRight, Chevro
 import { useAuthStore } from "@/store/auth";
 import { usePermissions } from "@/hooks/usePermissions";
 import { hasAcademicsAction } from "@/lib/academicsAccess";
+import { currentAcademicYearName } from "@/lib/academicYear";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 const D = {
@@ -385,11 +386,11 @@ function BatchesPage() {
 
   useEffect(() => {
     const active = (academicYears as any[]).filter((y) => !y.isArchived);
-    if (active.length > 0 && !filterYear) setFilterYear(active[0].name);
+    if (active.length > 0 && !filterYear) setFilterYear(currentAcademicYearName(active));
   }, [(academicYears as any[]).length]);
 
   // ── Helpers ───────────────────────────────────────────────────────────────────
-  const openCreate = () => { setForm(blankForm()); setEditBatch(null); setModalOpen(true); };
+  const openCreate = () => { setForm({ ...blankForm(), academicYear: currentAcademicYearName(academicYears as any[]) }); setEditBatch(null); setModalOpen(true); };
   const openEdit   = (b: any) => {
     setEditBatch(b);
     setForm({

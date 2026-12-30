@@ -9,6 +9,7 @@ import {
   apiError, personName, useExamMe, Modal, Chip, OWNER_ROLE_LABEL, TEAM_ROLE_LABEL, CollapsibleCard, type Person, type OwnerRole, type TeamRole,
 } from "@/components/exams/shared";
 import { Notice } from "@/components/exams/StageDialogs";
+import { currentAcademicYearName } from "@/lib/academicYear";
 
 type TeamMember = { id: string; role: TeamRole; employee: Person };
 type StageDef = {
@@ -182,7 +183,7 @@ function TypesSection({ canEdit }: { canEdit: boolean }) {
   });
   const [year, setYear] = useState("");
   useEffect(() => {
-    if (!year && years.length) setYear((years.find((y) => y.isActive) ?? years[0]).name);
+    if (!year && years.length) setYear(currentAcademicYearName(years));
   }, [years, year]);
 
   const { data: types = [], isLoading } = useQuery<ExamType[]>({

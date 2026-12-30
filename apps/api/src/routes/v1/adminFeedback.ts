@@ -74,11 +74,16 @@ export async function adminFeedbackRoutes(fastify: FastifyInstance) {
     if (status) where.status = status;
     if (type)   where.type   = type;
     if (search) {
+      // The message as typed, or a student whose name/code holds every word
+      // (so a full name like "Aarav Sharma" matches).
+      const words = String(search).trim().split(/\s+/).filter(Boolean);
       where.OR = [
         { message: { contains: search, mode: "insensitive" } },
-        { student: { firstName: { contains: search, mode: "insensitive" } } },
-        { student: { lastName:  { contains: search, mode: "insensitive" } } },
-        { student: { studentCode: { contains: search, mode: "insensitive" } } },
+        { student: { AND: words.map((w) => ({ OR: [
+          { firstName:   { contains: w, mode: "insensitive" } },
+          { lastName:    { contains: w, mode: "insensitive" } },
+          { studentCode: { contains: w, mode: "insensitive" } },
+        ] })) } },
       ];
     }
 

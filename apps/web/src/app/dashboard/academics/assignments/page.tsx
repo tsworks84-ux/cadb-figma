@@ -22,6 +22,7 @@ import { CurriculumPicker } from "../assessments/CurriculumPicker";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format, parseISO, startOfWeek, endOfWeek } from "date-fns";
 import { FileLink } from "@/lib/files";
+import { currentAcademicYearName } from "@/lib/academicYear";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -1119,11 +1120,11 @@ function AssignmentsPage() {
 
   useEffect(() => {
     if (filterYear || years.length === 0) return;
-    const active = years.find((y) => y.isActive && !y.isArchived) ?? years.find((y) => !y.isArchived);
-    if (active) setFilterYear(active.name);
+    const current = currentAcademicYearName(years);
+    if (current) setFilterYear(current);
   }, [years]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const defaultYear = years.find((y) => y.isActive && !y.isArchived)?.name ?? years.find((y) => !y.isArchived)?.name ?? "";
+  const defaultYear = currentAcademicYearName(years);
 
   // API params
   const params = new URLSearchParams();

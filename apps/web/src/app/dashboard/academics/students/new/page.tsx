@@ -14,6 +14,7 @@ import { useAuthStore } from "@/store/auth";
 import { usePermissionsState } from "@/hooks/usePermissions";
 import { hasAcademicsAction } from "@/lib/academicsAccess";
 import { cn, fullName } from "@/lib/utils";
+import { currentAcademicYearName } from "@/lib/academicYear";
 // ── Design tokens ─────────────────────────────────────────────────────────────
 // All inputs: rounded-xl, shadow-sm, focus:ring-4/indigo-50 + border-indigo-400
 // Cards: rounded-2xl bg-white shadow-sm border border-gray-100
@@ -766,7 +767,7 @@ function BatchSection({ form, set, batches }: { form: FormState; set: (k: keyof 
   const [filterCity, setFilterCity] = useState("");
 
   useEffect(() => {
-    if (activeYears.length > 0 && !filterYear) setFilterYear(activeYears[0].name);
+    if (activeYears.length > 0 && !filterYear) setFilterYear(currentAcademicYearName(activeYears));
   }, [activeYears.length]);
 
   const filteredBatches = activeBatches.filter((b: any) => {
@@ -941,6 +942,13 @@ export default function NewStudentPage() {
   const { data: courses       = [] } = useQuery({ queryKey: ["courses"],        queryFn: () => api.get("/api/v1/academics/courses").then((r) => r.data.data),        staleTime: 5 * 60 * 1000 });
   const { data: academicYears = [] } = useQuery({ queryKey: ["academic-years"], queryFn: () => api.get("/api/v1/academics/academic-years").then((r) => r.data.data), staleTime: 5 * 60 * 1000 });
   const { data: batches = [] } = useQuery({ queryKey: ["batches"], queryFn: () => api.get("/api/v1/academics/batches?archived=false").then((r) => r.data.data), staleTime: 5 * 60 * 1000 });
+
+  // Admission year starts on the current academic year (not the newest one added).
+  useEffect(() => {
+    if (form.academicYear) return;
+    const current = currentAcademicYearName((academicYears as any[]).filter((y: any) => y.isActive));
+    if (current) set("academicYear", current);
+  }, [academicYears]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: instalmentPlans = [] } = useQuery({ queryKey: ["instalment-plans"], queryFn: () => api.get("/api/v1/academics/instalment-plans").then((r) => r.data.data), staleTime: 5 * 60 * 1000 });
 
   const buildPayload = () => {

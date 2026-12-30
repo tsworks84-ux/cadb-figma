@@ -12,6 +12,7 @@ import {
   Search, FileCheck2,
 } from "lucide-react";
 import { format, subMonths } from "date-fns";
+import { currentAcademicYearName } from "@/lib/academicYear";
 
 // ── Design tokens ───────────────────────────────────────────────────────────────
 const D = { line: "#e6e8ef", muted: "#7c8598", ink: "#111827", nav2: "#28245f", bg: "#f4f6fa", accent: "#eef2ff" };
@@ -524,7 +525,7 @@ function AcademicReportsPage() {
   const subjects = (subjectsData ?? []) as any[];
   const batches  = (batchesData?.data  ?? []) as any[];
 
-  const defaultYear = years.find((y) => y.isActive && !y.isArchived)?.name ?? years.find((y) => !y.isArchived)?.name ?? "";
+  const defaultYear = currentAcademicYearName(years);
 
   const filtered = REPORTS.filter(r => {
     const q = search.toLowerCase();

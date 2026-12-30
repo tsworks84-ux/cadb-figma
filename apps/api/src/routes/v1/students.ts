@@ -168,13 +168,21 @@ export async function studentRoutes(fastify: FastifyInstance) {
     if (schoolId)     where.schoolId     = schoolId;
     if (gradeId)      where.gradeId      = gradeId;
 
-    if (search) {
-      where.OR = [
-        { firstName:   { contains: search, mode: "insensitive" } },
-        { middleName:  { contains: search, mode: "insensitive" } },
-        { lastName:    { contains: search, mode: "insensitive" } },
-        { studentCode: { contains: search, mode: "insensitive" } },
-        { email:       { contains: search, mode: "insensitive" } },
+    // Each word must match some field, so a full name ("Aarav Kumar Sharma")
+    // finds the student even though no single column holds all of it.
+    const words = String(search ?? "").trim().split(/\s+/).filter(Boolean);
+    if (words.length) {
+      where.AND = [
+        ...(where.AND ?? []),
+        ...words.map((w) => ({
+          OR: [
+            { firstName:   { contains: w, mode: "insensitive" } },
+            { middleName:  { contains: w, mode: "insensitive" } },
+            { lastName:    { contains: w, mode: "insensitive" } },
+            { studentCode: { contains: w, mode: "insensitive" } },
+            { email:       { contains: w, mode: "insensitive" } },
+          ],
+        })),
       ];
     }
 

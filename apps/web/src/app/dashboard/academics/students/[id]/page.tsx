@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { formatDate, fullName } from "@/lib/utils";
 import { FileLink } from "@/lib/files";
+import { currentAcademicYearName } from "@/lib/academicYear";
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 // Native select chrome ignores border/radius/padding on some browsers, leaving
@@ -1274,7 +1275,7 @@ function BatchTab({ student, canEdit, onRefetch }: { student: any; canEdit: bool
   );
 
   useEffect(() => {
-    if (activeYears.length > 0 && !filterYear) setFilterYear(activeYears[0].name);
+    if (activeYears.length > 0 && !filterYear) setFilterYear(currentAcademicYearName(activeYears));
   }, [activeYears.length]);
 
   const assignMut = useMutation({
