@@ -74,7 +74,8 @@ Rule in `apps/api/src/utils/fileAccess.ts`, applied by the handler in `server.ts
 - **Public:** profile photos (`photo_*`, `student_photo_*`, or any file that is someone's `photoUrl` — a passport photo doubles as the avatar). They sit in `<img>` tags, which can't send a token.
 - **Everything else needs a staff or student access token** (refresh tokens are refused) and is served `Cache-Control: private, no-store`.
 - **Personal files follow their record:** employee documents and qualification/certification certificates need `EMP_DOCUMENTS` view + reach; a leave's supporting document is also open to whoever has authority over that leave; claim receipts to the owner and anyone who can see all or review claims.
-- **Organisation material** (policies, announcements, task/assignment/feedback attachments): any staff member.
+- **Loop task files** follow the task: only people who can see the task (see §3.1) may open them.
+- **Organisation material** (policies, announcements, assignment/feedback attachments): any staff member.
 - **Students** reach only assignment files, their own submissions and attachments in their own feedback threads.
 - The web never links to these directly: use `FileLink` / `openFile` / `useFileObjectUrl` from `apps/web/src/lib/files.tsx` (pass `who="student"` in the student portal).
 
@@ -113,6 +114,17 @@ Employee profile access (`assertCanAccess` in `employees.ts`) combines role, dep
 roles, and the reporting line; your own profile is always reachable.
 
 ---
+
+### 3.1 Loop (tasks) — visibility by involvement
+Rule in `apps/api/src/utils/loop.ts`; the permission matrix is **not** consulted and no grant lets a role read other
+people's tasks. A task is visible to its **owner**, **assignees** and **stakeholders**, to every manager **up the
+reporting chain** (`reportingToId`, any depth — not department heads) of the owner or of any assignee, and to the
+**Super Admin**. A **private** task (personal to-do) is the owner's alone: no managers, no Super Admin.
+- Owner (and Super Admin): edit everything, change people, hand over ownership, cancel, delete.
+- Assignee: move the status (not to Cancelled), attach files, comment.
+- Stakeholder / manager up the chain: read and comment.
+- Anyone on staff can put anyone on a task. A task someone may not see answers **404**, not 403.
+- @mentions only reach people already on the task, so a mention never exposes a task.
 
 ## 4. Known traps
 

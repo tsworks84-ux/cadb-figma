@@ -32,6 +32,13 @@ export const NOTIFY_EVENTS = [
   "VENDOR_PAYMENT_APPROVED",
   "VENDOR_PAYMENT_REJECTED",
   "VENDOR_PAYMENT_PAID",
+  "LOOP_TASK_ASSIGNED",
+  "LOOP_TASK_SHARED",
+  "LOOP_TASK_STATUS_CHANGED",
+  "LOOP_TASK_COMMENTED",
+  "LOOP_TASK_MENTIONED",
+  "LOOP_TASK_DUE_SOON",
+  "LOOP_TASK_OVERDUE",
 ] as const;
 
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
@@ -45,7 +52,7 @@ export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
 const ALL_CHANNELS: readonly NotifyChannel[] = NOTIFY_CHANNELS;
 
 type EventMeta = {
-  group: "Leaves" | "Comp-off" | "Claims" | "Announcements" | "Examinations" | "Vendors";
+  group: "Leaves" | "Comp-off" | "Claims" | "Announcements" | "Examinations" | "Vendors" | "Loop";
   label: string;
   audience: string;
   /**
@@ -91,6 +98,16 @@ export const EVENT_META: Record<NotifyEvent, EventMeta> = {
   VENDOR_PAYMENT_APPROVED:  { group: "Vendors", label: "Vendor payment cleared for payment", audience: "Requester, Accounts",            channels: ["EMAIL", "IN_APP"] },
   VENDOR_PAYMENT_REJECTED:  { group: "Vendors", label: "Vendor payment rejected",       audience: "Requester",                             channels: ["EMAIL", "IN_APP"] },
   VENDOR_PAYMENT_PAID:      { group: "Vendors", label: "Vendor paid in full",           audience: "Requester",                             channels: ["EMAIL", "IN_APP"] },
+  // Loop (tasks). Nobody is told about their own action, and private tasks
+  // notify no one. Status changes and comments are bell-only: on a busy task
+  // they would otherwise flood inboxes.
+  LOOP_TASK_ASSIGNED:       { group: "Loop", label: "Task assigned to you",       audience: "New assignees",                       channels: ["EMAIL", "IN_APP"] },
+  LOOP_TASK_SHARED:         { group: "Loop", label: "Added as stakeholder",       audience: "New stakeholders",                    channels: ["EMAIL", "IN_APP"] },
+  LOOP_TASK_STATUS_CHANGED: { group: "Loop", label: "Task status changed",        audience: "Owner, assignees, stakeholders",      channels: ["IN_APP"] },
+  LOOP_TASK_COMMENTED:      { group: "Loop", label: "New comment on a task",      audience: "Owner, assignees, stakeholders",      channels: ["IN_APP"] },
+  LOOP_TASK_MENTIONED:      { group: "Loop", label: "Mentioned in a comment",     audience: "The person mentioned",                channels: ["EMAIL", "IN_APP"] },
+  LOOP_TASK_DUE_SOON:       { group: "Loop", label: "Task due within 24 hours",   audience: "Assignees",                           channels: ["EMAIL", "IN_APP"] },
+  LOOP_TASK_OVERDUE:        { group: "Loop", label: "Task overdue",               audience: "Assignees, owner",                    channels: ["EMAIL", "IN_APP"] },
 };
 
 /** Events whose notice goes back to the person who raised the request. */

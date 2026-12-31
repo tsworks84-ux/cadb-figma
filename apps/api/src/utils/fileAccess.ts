@@ -2,6 +2,7 @@ import { prisma } from "@cadb/db";
 import type { JwtPayload } from "@cadb/types";
 import type { FastifyRequest } from "fastify";
 import { canUseEmployeeRecord } from "./employeeAccess.js";
+import { loadTaskAccess } from "./loop.js";
 import { hasLeaveAuthorityOver } from "../routes/v1/leaves.js";
 import { canSeeAllClaims, canReviewClaims } from "../routes/v1/claims.js";
 
@@ -48,11 +49,15 @@ export async function uploadAccess(request: FastifyRequest, url: string): Promis
 }
 
 /**
- * Personal files follow the record they belong to; everything else (policies,
- * announcements, task / assignment / feedback attachments) is organisation material
+ * Personal files follow the record they belong to, and Loop task files follow the
+ * task; everything else (policies, announcements, assignment / feedback attachments) is organisation material
  * that any signed-in staff member may open, as before.
  */
 async function staffMayOpen(user: JwtPayload, url: string): Promise<boolean> {
+  // Loop attachments follow the task: only people who can see it may open them.
+  const loopFile = await prisma.loopAttachment.findFirst({ where: { url }, select: { taskId: true } });
+  if (loopFile) return (await loadTaskAccess(user, loopFile.taskId)) !== null;
+
   const [doc, qual, cert, leave, receipt] = await Promise.all([
     prisma.employeeDocument.findFirst({ where: { fileUrl: url }, select: { employeeId: true } }),
     prisma.qualification.findFirst({ where: { documentUrl: url }, select: { employeeId: true } }),

@@ -7,7 +7,7 @@ import { cn, resolvePhotoUrl } from "@/lib/utils";
 import {
   Users, Home, CalendarOff, Receipt, Shield,
   GraduationCap, Settings, LogOut, BarChart3, Building2, User,
-  CalendarDays, UsersRound, ListTodo, Megaphone, ClipboardList, School, MessageSquare, IndianRupee, X,
+  CalendarDays, UsersRound, Repeat2, Megaphone, ClipboardList, School, MessageSquare, IndianRupee, X,
   Archive, FolderOpen, ChevronRight, Briefcase, Wallet, BookOpen, ClipboardCheck, ListChecks, Settings2,
   Store, Banknote,
 } from "lucide-react";
@@ -19,6 +19,7 @@ import Image from "next/image";
 import { usePermissions, ADMIN_MODULES } from "@/hooks/usePermissions";
 import { canViewAcademics, firstAcademicsHref } from "@/lib/academicsAccess";
 import { useExamMe } from "@/components/exams/shared";
+import { useLoopMe } from "@/components/loop/api";
 
 // How long cached data stays fresh — must match each page's staleTime
 const STALE = {
@@ -127,12 +128,15 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   // Academics is only offered to roles that actually hold an academics grant
   const canViewAcademicsNav = canViewAcademics(role, permissions);
 
-  // Examinations: exam stages show up inside My To-Do for everyone who owns
-  // one (the overdue count rides on the My To-Do badge). The exam team also
+  // Examinations: exam stages show up inside Loop's My work for everyone who owns
+  // one (the overdue count rides on the Loop badge). The exam team also
   // keeps a "My Exam Tasks" link next to the board.
   const { data: examMe } = useExamMe();
   const showExamTasks = !!examMe?.showTasks && !!examMe?.canViewBoard;
   const examOverdue = examMe?.showTasks ? examMe.overdueTasks ?? 0 : 0;
+  // Loop: overdue tasks assigned to me ride on the same badge.
+  const { data: loopMe } = useLoopMe();
+  const loopOverdue = loopMe?.overdue ?? 0;
 
   // Home stays a plain link; everything else folds into groups so the panel
   // reads as a handful of rows. Items a role can't open are dropped first, and
@@ -143,7 +147,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
     { key: "workspace", label: "Workspace", icon: Briefcase, items: [
       { name: "Notice Board", href: "/dashboard/announcements", icon: Megaphone },
       { name: "My Team",      href: "/dashboard/my-team",       icon: UsersRound },
-      { name: "My To-Do",     href: "/dashboard/todos",         icon: ListTodo, badge: examOverdue },
+      { name: "Loop",         href: "/dashboard/loop",          icon: Repeat2, badge: examOverdue + loopOverdue },
     ] },
     { key: "leave-claims", label: "Leave & Claims", icon: Wallet, items: [
       { name: "Leaves & Holidays", href: "/dashboard/leaves", icon: CalendarOff },
@@ -235,10 +239,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         staleTime: STALE.long,
       });
     }
-    if (href === "/dashboard/todos") {
+    if (href === "/dashboard/loop") {
       queryClient.prefetchQuery({
-        queryKey: ["todos"],
-        queryFn: () => api.get("/api/v1/todos").then((r) => r.data.data),
+        queryKey: ["loop", "tasks", "mine", "open", "", ""],
+        queryFn: () => api.get("/api/v1/loop/tasks", { params: { scope: "mine", status: "open" } }).then((r) => r.data.data),
         staleTime: STALE.medium,
       });
     }

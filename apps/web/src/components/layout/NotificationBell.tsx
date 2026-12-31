@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import {
-  Bell, X, CalendarOff, Receipt, CalendarPlus, Megaphone, CheckCheck,
+  Bell, X, CalendarOff, Receipt, CalendarPlus, Megaphone, CheckCheck, ClipboardCheck, Store, Repeat2,
 } from "lucide-react";
 
 /**
@@ -16,7 +16,7 @@ import {
  * place, whatever else the event was also emailed to.
  */
 
-type Group = "Leaves" | "Comp-off" | "Claims" | "Announcements";
+type Group = "Leaves" | "Comp-off" | "Claims" | "Announcements" | "Examinations" | "Vendors" | "Loop";
 
 type Item = {
   id: string;
@@ -34,6 +34,9 @@ const GROUP_META: Record<Group, { icon: React.ElementType; tone: string }> = {
   "Comp-off":    { icon: CalendarPlus, tone: "bg-teal-50 text-teal-600" },
   Claims:        { icon: Receipt,      tone: "bg-violet-50 text-violet-600" },
   Announcements: { icon: Megaphone,    tone: "bg-amber-50 text-amber-600" },
+  Examinations:  { icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600" },
+  Vendors:       { icon: Store,        tone: "bg-slate-100 text-slate-600" },
+  Loop:          { icon: Repeat2,      tone: "bg-indigo-50 text-indigo-600" },
 };
 
 /** "3m", "4h", "2d" — a feed wants elapsed time, not a formatted date. */

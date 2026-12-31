@@ -11,7 +11,7 @@ export default function MyExamTasksPage() {
     <div className="space-y-6">
       <ExamsHeader
         title="My Exam Tasks"
-        subtitle="Every exam stage you own, earliest deadline first. Marking a stage done records the date and lets the next step begin. These also appear at the top of My To-Do."
+        subtitle="Every exam stage you own, earliest deadline first. Marking a stage done records the date and lets the next step begin. These also appear at the top of My work in Loop."
       />
 
       {isLoading ? (

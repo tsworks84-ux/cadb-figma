@@ -26,7 +26,7 @@ then use the documents in [`docs/`](docs/) as reference.
 | Employees | Profiles, documents, bank details, salary structure, position, team; org-wide leave and claim record browsers |
 | Leaves & Holidays | Apply / approve / cancel leave, balances with monthly accrual, comp-off, Loss of Pay (LoP), holiday calendar, who-is-away view |
 | Claims | Reimbursement claims with receipts, approval, payment, cancellation |
-| Notice Board, To-Do, Team | Announcements with acknowledgement, personal to-dos, team view |
+| Notice Board, Loop, Team | Announcements with acknowledgement; Loop task management (owner, assignees, stakeholders, private to-dos, comments, team view); team view |
 | Policies, Training, Resources | Policy documents with acknowledgement, training programmes, a file/video library on a Google Shared Drive |
 | Administration | Departments, designations, work locations, leave policies, claim types, roles and permissions |
 | Academics | Students, admissions, batches, subjects, class schedule (incl. recurring), attendance, assignments, assessments (exams) with marks import, reports |

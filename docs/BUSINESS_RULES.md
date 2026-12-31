@@ -112,7 +112,7 @@ while deciding.
 - **My Team = direct reports.** A manager's team is derived from `Employee.reportingToId`: everyone on staff whose
   Reporting Manager is that manager (archived people and DRAFTs drop off automatically). There is no separate team
   list: adding someone to a team sets their Reporting Manager (moving them off any other team) and removing them
-  clears it, both audit-logged. Task assignment (non-admins) and the leave-history view use the same rule. The old
+  clears it, both audit-logged. The leave-history view uses the same rule (Loop has no assignment restriction). The old
   `TeamMembership` table is no longer read.
 - **Faculty category** (`Employee.facultyCategories`): any of JEE Main, JEE Advanced, NEET, Foundation.
 
@@ -214,7 +214,7 @@ time; the form's *Set time* row copies one time onto newly ticked days, the tick
 - Hourly sweep (`utils/examSweep.ts`): due-in-2-days reminder to the owner, overdue alert to owner + Controller +
   Executive, once each. Student/parent notices (`EXAM_SCHEDULED`, `EXAM_RESULTS_RELEASED`) ship **disabled**
   pending per-school branding.
-- Assigned exam stages appear in My To-Do but remain their own records.
+- Assigned exam stages appear in Loop → My work but remain their own records.
 
 ### 6.3 Access
 All academics features are gated by the permission matrix for every role except Super Admin. Teachers
@@ -288,6 +288,24 @@ notified only when no other role holds it.
 the public `/uploads` tree, and are only served through `GET /api/v1/vendors/documents/:id/file`, which
 re-checks access. PDF/JPG/PNG/WEBP, 10 MB each.
 
+
+## 10. Loop (tasks)
+
+Replaced Tasks (manager → report) and My To-Do. Who sees what: ACCESS_CONTROL.md §3.1.
+- A task has one **owner** (its creator, transferable), one or more **assignees** (defaults to the creator) and any
+  number of **stakeholders**. Status: To do → In progress / Blocked → Done, or Cancelled (owner only). Done stamps
+  `completedAt`; reopening clears it.
+- **Private task** = a personal to-do: the owner is its only assignee, it can't have people added, and it never
+  notifies anyone. It can carry a reminder and mirrors into the owner's Google Calendar (if connected). The owner can
+  turn it into a shared task (one way only).
+- **Due date:** a date alone means the end of that day in IST (stored as 23:59:59 IST); a time can be added.
+- **Notifications** (`LOOP_*` events, Administration → Notifications): assigned, added as stakeholder, @mentioned,
+  due within 24 h, overdue (email + bell); status change and new comment (bell only). Nobody is told about their own
+  action. Hourly sweep (`utils/loopSweep.ts`) sends due-soon/overdue once per deadline; moving the due date re-arms it.
+- **Team view:** everyone below you in the reporting chain (everyone, for the Super Admin) with open / overdue /
+  blocked / done-this-week counts. Private to-dos are never counted. My Team's task counts come from Loop too.
+- Migration `20261231101949_loop` copied every old `Task` (assigner → owner) with its comments and attachment, and
+  every `PersonalTodo` (→ private task). The old tables are left in place for rollback; nothing reads them.
 
 ## 9. Staff attendance (WhatsApp IN / OUT)
 

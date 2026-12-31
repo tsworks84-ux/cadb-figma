@@ -75,6 +75,14 @@ export type NotifyPayload = {
   paidSummary?: string;     // "₹40,000 paid + ₹1,000 TDS"
   requesterName?: string;
 
+  // Loop events
+  taskTitle?: string;
+  taskDue?: string;          // formatted, or "No due date"
+  taskPriority?: string;
+  taskStatus?: string;       // human label, e.g. "In progress"
+  actorName?: string;        // who did the thing
+  commentExcerpt?: string;
+
   // Shared
   reason?: string;
   cancelReason?: string;
@@ -466,6 +474,75 @@ export function renderEmail(event: NotifyEvent, p: NotifyPayload): { subject: st
           "Centum Academy Accounts",
         ),
       };
+
+    case "LOOP_TASK_ASSIGNED":
+      return {
+        subject: `Task for you: ${p.taskTitle}`,
+        html: shell(
+          "A task has been assigned to you",
+          `Dear ${esc(p.recipientName)}, ${esc(p.actorName)} assigned you the task below in Loop.`,
+          row("Task", p.taskTitle) + row("Due", p.taskDue) + row("Priority", p.taskPriority) + optionalRow("Details", p.commentExcerpt),
+          "Open task →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
+    case "LOOP_TASK_SHARED":
+      return {
+        subject: `You're looped in: ${p.taskTitle}`,
+        html: shell(
+          "You've been added as a stakeholder",
+          `Dear ${esc(p.recipientName)}, ${esc(p.actorName)} added you to the task below so you can follow its progress.`,
+          row("Task", p.taskTitle) + row("Due", p.taskDue) + row("Status", p.taskStatus),
+          "Open task →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
+    case "LOOP_TASK_MENTIONED":
+      return {
+        subject: `${p.actorName} mentioned you on "${p.taskTitle}"`,
+        html: shell(
+          "You were mentioned in a comment",
+          `Dear ${esc(p.recipientName)}, ${esc(p.actorName)} mentioned you:`,
+          row("Task", p.taskTitle) + row("Comment", p.commentExcerpt),
+          "Reply →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
+    case "LOOP_TASK_DUE_SOON":
+      return {
+        subject: `Due soon: ${p.taskTitle}`,
+        html: shell(
+          "A task is due within 24 hours",
+          `Dear ${esc(p.recipientName)}, this task is still open and due soon.`,
+          row("Task", p.taskTitle) + row("Due", p.taskDue) + row("Status", p.taskStatus),
+          "Open task →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
+    case "LOOP_TASK_OVERDUE":
+      return {
+        subject: `Overdue: ${p.taskTitle}`,
+        html: shell(
+          "A task is overdue",
+          `Dear ${esc(p.recipientName)}, the task below has passed its due date and is still open.`,
+          row("Task", p.taskTitle) + row("Was due", p.taskDue) + row("Status", p.taskStatus) + optionalRow("Assigned to", p.ownerName),
+          "Open task →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
+    case "LOOP_TASK_STATUS_CHANGED":
+    case "LOOP_TASK_COMMENTED":
+      return null;
   }
 }
 
@@ -578,6 +655,13 @@ export function whatsappTemplate(event: NotifyEvent, p: NotifyPayload): { name: 
     case "VENDOR_PAYMENT_APPROVED":
     case "VENDOR_PAYMENT_REJECTED":
     case "VENDOR_PAYMENT_PAID":
+    case "LOOP_TASK_ASSIGNED":
+    case "LOOP_TASK_SHARED":
+    case "LOOP_TASK_STATUS_CHANGED":
+    case "LOOP_TASK_COMMENTED":
+    case "LOOP_TASK_MENTIONED":
+    case "LOOP_TASK_DUE_SOON":
+    case "LOOP_TASK_OVERDUE":
       return null;
   }
 }
@@ -652,5 +736,20 @@ export function renderInApp(event: NotifyEvent, p: NotifyPayload): { title: stri
       return { title: `Vendor payment rejected: ${p.paymentNumber}`, body: `${p.vendorName} · ${p.amount}${p.decisionNote ? ` · ${p.decisionNote}` : ""}` };
     case "VENDOR_PAYMENT_PAID":
       return { title: `Vendor paid: ${p.vendorName}`, body: `${p.paymentNumber} · ${p.paidSummary}` };
+
+    case "LOOP_TASK_ASSIGNED":
+      return { title: `${p.actorName} assigned you: ${p.taskTitle}`, body: `Due ${p.taskDue} · ${p.taskPriority}` };
+    case "LOOP_TASK_SHARED":
+      return { title: `${p.actorName} looped you in: ${p.taskTitle}`, body: `Due ${p.taskDue} · ${p.taskStatus}` };
+    case "LOOP_TASK_STATUS_CHANGED":
+      return { title: `${p.taskStatus}: ${p.taskTitle}`, body: `by ${p.actorName}` };
+    case "LOOP_TASK_COMMENTED":
+      return { title: `${p.actorName} commented on ${p.taskTitle}`, body: p.commentExcerpt ?? "" };
+    case "LOOP_TASK_MENTIONED":
+      return { title: `${p.actorName} mentioned you on ${p.taskTitle}`, body: p.commentExcerpt ?? "" };
+    case "LOOP_TASK_DUE_SOON":
+      return { title: `Due soon: ${p.taskTitle}`, body: `Due ${p.taskDue}` };
+    case "LOOP_TASK_OVERDUE":
+      return { title: `Overdue: ${p.taskTitle}`, body: `Was due ${p.taskDue}${p.ownerName ? ` · ${p.ownerName}` : ""}` };
   }
 }

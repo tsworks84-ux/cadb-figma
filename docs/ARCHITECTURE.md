@@ -134,7 +134,8 @@ instance or move the jobs out before scaling horizontally.
 | Employee | `Employee` (`reportingToId` = supervisor), `Qualification`, `Certification`, `EmployeeDocument`, `BankDetail`, salary structure / config / slips, `BonusPlan`/`BonusPayout`, `TeamMembership` |
 | Leave | `LeavePolicy` → `LeavePolicyRule` (per leave type) / `LeavePolicyGrade`, `LeaveBalance` (per employee × type × fiscal year: allocated, carried, earned, used, pending), `LeaveApplication` (`totalDays`, `lopDays`, status), `CompOffRequest`, `Holiday`, `PartTimeEntry` |
 | Claims | `ClaimTypeConfig`, `ReimbursementClaim`, `ClaimReceipt` |
-| Engagement | `Announcement` (+ views/acks), `PolicyDocument` (+ acks), `TrainingProgram` (+ enrollments), `PersonalTodo`, `Task` |
+| Engagement | `Announcement` (+ views/acks), `PolicyDocument` (+ acks), `TrainingProgram` (+ enrollments) |
+| Loop (tasks) | `LoopTask`, `LoopTaskMember` (ASSIGNEE / STAKEHOLDER), `LoopComment`, `LoopActivity`, `LoopAttachment`; old `Task` / `TaskComment` / `PersonalTodo` kept unread for rollback |
 | Students & fees | `Student`, `StudentBatch` (multi-batch), `Batch`, `Course`, `Grade`, `School`, `Centre`/`Location`, `AcademicYear`, `InstalmentPlan`/`StudentInstalment`, `StudentPaymentLog`, `StudentRefund` |
 | Academics | `Schedule` (+ batches, attendance; `recurrenceId` ties a series), `Assignment` (+ submissions), `Exam` → `ExamSubject` (paper × subject slot) / `ExamBatch` / `ExamResult` (attended, excluded) → `ExamMark`; `ExamTemplate`; `PTM` |
 | Feedback & notifications | `StudentFeedback`/`FeedbackMessage`, `Notification` (outbox + in-app), `NotificationSetting` |

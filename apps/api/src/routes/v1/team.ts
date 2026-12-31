@@ -104,18 +104,23 @@ export async function teamRoutes(fastify: FastifyInstance) {
         },
         select: { employeeId: true, leaveType: true, fromDate: true, toDate: true },
       }),
-      prisma.task.findMany({
-        where: { assignedToId: { in: memberIds }, status: { not: "CANCELLED" } },
-        select: { assignedToId: true, status: true, dueDate: true },
+      // Loop tasks they are assigned to. Private to-dos are theirs alone, so they are not counted.
+      prisma.loopTaskMember.findMany({
+        where: {
+          employeeId: { in: memberIds }, role: "ASSIGNEE",
+          task: { isPrivate: false, status: { not: "CANCELLED" } },
+        },
+        select: { employeeId: true, task: { select: { status: true, dueDate: true } } },
       }),
     ]);
 
     const memberMap = new Map(members.map((m) => [m.id, m]));
     const leaveMap = new Map(activeLeaves.map((l) => [l.employeeId, l]));
-    const taskMap = allTasks.reduce<Record<string, typeof allTasks>>((acc, t) => {
-      (acc[t.assignedToId] ??= []).push(t);
+    const taskMap = allTasks.reduce<Record<string, { status: string; dueDate: Date | null }[]>>((acc, m) => {
+      (acc[m.employeeId] ??= []).push(m.task);
       return acc;
     }, {});
+    const now = new Date();
 
     const data = memberIds
       .map((memberId) => {
@@ -123,8 +128,8 @@ export async function teamRoutes(fastify: FastifyInstance) {
         const activeLeave = leaveMap.get(memberId) ?? null;
         const tasks = taskMap[memberId] ?? [];
         const total = tasks.length;
-        const completed = tasks.filter((t) => t.status === "COMPLETED").length;
-        const due = tasks.filter((t) => t.status !== "COMPLETED" && new Date(t.dueDate) < today).length;
+        const completed = tasks.filter((t) => t.status === "DONE").length;
+        const due = tasks.filter((t) => t.status !== "DONE" && t.dueDate !== null && t.dueDate < now).length;
         return {
           id: memberId,
           memberId,

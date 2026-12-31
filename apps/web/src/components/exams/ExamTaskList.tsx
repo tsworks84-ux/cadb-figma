@@ -13,7 +13,7 @@ import { BlueprintDialog, type BlueprintStage, type BlueprintMode } from "@/comp
 import { SignoffWaitingLine, SyllabusReviewDialog, type Signoff, type SyllabusInfo } from "@/components/exams/SyllabusSignoff";
 
 // Exam stages assigned to (or awaiting approval from) the signed-in user.
-// Rendered on the Examinations "My Tasks" page and inside My To-Do; both use
+// Rendered on the Examinations "My Tasks" page and inside Loop (My work); both use
 // the same card and dialogs so the exam workflow rules live in one place.
 
 export type ExamTask = BlueprintStage & {
@@ -115,7 +115,7 @@ export function ExamTaskGroups({ tasks, include }: { tasks: ExamTask[]; include?
 }
 
 /**
- * "Assigned to me · Exams" panel at the top of My To-Do. Shows only open work
+ * "Assigned to me · Exams" panel at the top of Loop (My work). Shows only open work
  * (approvals, overdue, upcoming, submitted); completed stages stay on the
  * exam page. Renders nothing for people with no part in exams.
  */

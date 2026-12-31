@@ -430,72 +430,77 @@ model Employee {
   directReports Employee[]   @relation("ReportingTo")
   headOfDept    Department[] @relation("DeptHead")
 
-  qualifications       Qualification[]
-  certifications       Certification[]
-  documents            EmployeeDocument[]
-  salaryStructure      SalaryStructure?
-  salaryConfig         EmployeeSalaryConfig?
-  salarySlips          SalarySlip[]
-  bankDetails          BankDetail[]
-  leaveBalances        LeaveBalance[]
-  leaveApplications    LeaveApplication[]
-  partTimeEntries      PartTimeEntry[]
-  claimsSubmitted      ReimbursementClaim[]
-  claimsApproved       ReimbursementClaim[]      @relation("ClaimApprover")
-  policyAcks           PolicyAcknowledgement[]
-  trainingEnrollments  TrainingEnrollment[]
-  compOffRequests      CompOffRequest[]          @relation("CompOffEmployee")
-  compOffsApproved     CompOffRequest[]          @relation("CompOffApprover")
-  leavesApproved       LeaveApplication[]        @relation("LeaveApprover")
-  leaveCancelsDecided  LeaveApplication[]        @relation("LeaveCancelApprover")
-  claimCancelsDecided  ReimbursementClaim[]      @relation("ClaimCancelApprover")
-  auditLogs            AuditLog[]
-  bonusPlansReceived   BonusPlan[]               @relation("BonusReceiver")
-  bonusPlansGiven      BonusPlan[]               @relation("BonusAppraiser")
-  bonusPayouts         BonusPayout[]
-  teamOwned            TeamMembership[]          @relation("TeamOwner")
-  teamOf               TeamMembership[]          @relation("TeamMember")
-  tasksAssigned        Task[]                    @relation("TaskAssigner")
-  tasksReceived        Task[]                    @relation("TaskAssignee")
-  taskComments         TaskComment[]             @relation("TaskCommentAuthor")
-  personalTodos        PersonalTodo[]
-  googleCalendar       GoogleCalendarConnection?
-  announcements        Announcement[]            @relation("AnnouncementAuthor")
-  announcementViews    AnnouncementView[]        @relation("AnnouncementViewer")
-  announcementAcks     AnnouncementAck[]         @relation("AnnouncementAcker")
-  deptMemberships      EmployeeDepartment[]      @relation("EmpDeptMemberships")
-  deptMembershipsAdded EmployeeDepartment[]      @relation("DeptMembershipAddedBy")
-  directoryEntry       DirectoryEntry?
-  facultySubjects      BatchSubject[]            @relation("FacultySubjects")
-  schedulesTaught      Schedule[]                @relation("FacultySchedules")
-  assignmentsTaught    Assignment[]              @relation("FacultyAssignments")
-  mentorBatches        Batch[]                   @relation("BatchFacultyMentor")
-  ptmsCreated          PTM[]                     @relation("PTMCreatedBy")
-  ptmAttendances       PTMAttendee[]
-  hrPartnerOf          Department[]              @relation("DeptHrPartner")
-  notifications        Notification[]            @relation("NotificationRecipient")
-  resourcesOwned       Resource[]                @relation("ResourceOwner")
-  resourceItemsAdded   ResourceItem[]            @relation("ResourceItemCreator")
-  examTeamMembership   ExamTeamMember?           @relation("ExamTeamMember")
-  examsControlled      Exam[]                    @relation("ExamController")
-  examsExecuted        Exam[]                    @relation("ExamExecutive")
-  examPapersSet        ExamSubjectTeam[]         @relation("ExamPaperSetter")
-  examPapersReviewed   ExamSubjectTeam[]         @relation("ExamPaperReviewer")
-  examStagesOwned      ExamStage[]               @relation("ExamStageOwner")
-  examStagesToApprove  ExamStage[]               @relation("ExamStageApprover")
-  examStageSignoffs    ExamStageSignoff[]        @relation("ExamStageSignoffs")
-  examPapersApproved   ExamSubjectTeam[]         @relation("ExamPaperApprover")
-  examPapersEvaluated  ExamSubjectTeam[]         @relation("ExamPaperEvaluator")
-  subjectsHeaded       Subject[]                 @relation("SubjectHead")
-  vendorsCreated       Vendor[]                  @relation("VendorCreatedBy")
-  vendorsReviewed      Vendor[]                  @relation("VendorReviewedBy")
-  vendorDocsUploaded   VendorDocument[]          @relation("VendorDocUploadedBy")
-  vendorPaymentsRaised VendorPayment[]           @relation("VendorPaymentRequester")
-  vendorPaymentsDecided VendorPayment[]          @relation("VendorPaymentApprover")
-  vendorTxnsRecorded   VendorPaymentTransaction[] @relation("VendorTxnRecordedBy")
-  attendancePunches    AttendancePunch[]          @relation("AttendancePunchEmployee")
-  attendancePunchesAdded AttendancePunch[]        @relation("AttendancePunchCreatedBy")
-  attendanceFailures   AttendanceFailure[]
+  qualifications         Qualification[]
+  certifications         Certification[]
+  documents              EmployeeDocument[]
+  salaryStructure        SalaryStructure?
+  salaryConfig           EmployeeSalaryConfig?
+  salarySlips            SalarySlip[]
+  bankDetails            BankDetail[]
+  leaveBalances          LeaveBalance[]
+  leaveApplications      LeaveApplication[]
+  partTimeEntries        PartTimeEntry[]
+  claimsSubmitted        ReimbursementClaim[]
+  claimsApproved         ReimbursementClaim[]       @relation("ClaimApprover")
+  policyAcks             PolicyAcknowledgement[]
+  trainingEnrollments    TrainingEnrollment[]
+  compOffRequests        CompOffRequest[]           @relation("CompOffEmployee")
+  compOffsApproved       CompOffRequest[]           @relation("CompOffApprover")
+  leavesApproved         LeaveApplication[]         @relation("LeaveApprover")
+  leaveCancelsDecided    LeaveApplication[]         @relation("LeaveCancelApprover")
+  claimCancelsDecided    ReimbursementClaim[]       @relation("ClaimCancelApprover")
+  auditLogs              AuditLog[]
+  bonusPlansReceived     BonusPlan[]                @relation("BonusReceiver")
+  bonusPlansGiven        BonusPlan[]                @relation("BonusAppraiser")
+  bonusPayouts           BonusPayout[]
+  teamOwned              TeamMembership[]           @relation("TeamOwner")
+  teamOf                 TeamMembership[]           @relation("TeamMember")
+  tasksAssigned          Task[]                     @relation("TaskAssigner")
+  tasksReceived          Task[]                     @relation("TaskAssignee")
+  taskComments           TaskComment[]              @relation("TaskCommentAuthor")
+  personalTodos          PersonalTodo[]
+  loopTasksOwned         LoopTask[]                 @relation("LoopTaskOwner")
+  loopMemberships        LoopTaskMember[]
+  loopComments           LoopComment[]
+  loopActivity           LoopActivity[]
+  loopAttachments        LoopAttachment[]
+  googleCalendar         GoogleCalendarConnection?
+  announcements          Announcement[]             @relation("AnnouncementAuthor")
+  announcementViews      AnnouncementView[]         @relation("AnnouncementViewer")
+  announcementAcks       AnnouncementAck[]          @relation("AnnouncementAcker")
+  deptMemberships        EmployeeDepartment[]       @relation("EmpDeptMemberships")
+  deptMembershipsAdded   EmployeeDepartment[]       @relation("DeptMembershipAddedBy")
+  directoryEntry         DirectoryEntry?
+  facultySubjects        BatchSubject[]             @relation("FacultySubjects")
+  schedulesTaught        Schedule[]                 @relation("FacultySchedules")
+  assignmentsTaught      Assignment[]               @relation("FacultyAssignments")
+  mentorBatches          Batch[]                    @relation("BatchFacultyMentor")
+  ptmsCreated            PTM[]                      @relation("PTMCreatedBy")
+  ptmAttendances         PTMAttendee[]
+  hrPartnerOf            Department[]               @relation("DeptHrPartner")
+  notifications          Notification[]             @relation("NotificationRecipient")
+  resourcesOwned         Resource[]                 @relation("ResourceOwner")
+  resourceItemsAdded     ResourceItem[]             @relation("ResourceItemCreator")
+  examTeamMembership     ExamTeamMember?            @relation("ExamTeamMember")
+  examsControlled        Exam[]                     @relation("ExamController")
+  examsExecuted          Exam[]                     @relation("ExamExecutive")
+  examPapersSet          ExamSubjectTeam[]          @relation("ExamPaperSetter")
+  examPapersReviewed     ExamSubjectTeam[]          @relation("ExamPaperReviewer")
+  examStagesOwned        ExamStage[]                @relation("ExamStageOwner")
+  examStagesToApprove    ExamStage[]                @relation("ExamStageApprover")
+  examStageSignoffs      ExamStageSignoff[]         @relation("ExamStageSignoffs")
+  examPapersApproved     ExamSubjectTeam[]          @relation("ExamPaperApprover")
+  examPapersEvaluated    ExamSubjectTeam[]          @relation("ExamPaperEvaluator")
+  subjectsHeaded         Subject[]                  @relation("SubjectHead")
+  vendorsCreated         Vendor[]                   @relation("VendorCreatedBy")
+  vendorsReviewed        Vendor[]                   @relation("VendorReviewedBy")
+  vendorDocsUploaded     VendorDocument[]           @relation("VendorDocUploadedBy")
+  vendorPaymentsRaised   VendorPayment[]            @relation("VendorPaymentRequester")
+  vendorPaymentsDecided  VendorPayment[]            @relation("VendorPaymentApprover")
+  vendorTxnsRecorded     VendorPaymentTransaction[] @relation("VendorTxnRecordedBy")
+  attendancePunches      AttendancePunch[]          @relation("AttendancePunchEmployee")
+  attendancePunchesAdded AttendancePunch[]          @relation("AttendancePunchCreatedBy")
+  attendanceFailures     AttendanceFailure[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -2426,14 +2431,14 @@ model ExamStageTemplate {
 // Who sets and who reviews each paper/subject slot. Keyed by slot rather than
 // by ExamSubject.id because editing an assessment recreates its ExamSubject rows.
 model ExamSubjectTeam {
-  id          String  @id @default(cuid())
-  examId      String
-  paperNum    Int
-  subjectSlot Int
-  setterId    String?
-  reviewerId  String?
+  id            String    @id @default(cuid())
+  examId        String
+  paperNum      Int
+  subjectSlot   Int
+  setterId      String?
+  reviewerId    String?
   // Approves this paper's blueprint. Blank = the subject's head.
-  approverId  String?
+  approverId    String?
   // Evaluates this subject's answer sheets, within the evaluation window. The
   // window's end is the evaluation stage's deadline for the subject.
   evaluatorId   String?
@@ -2590,23 +2595,23 @@ enum VendorPaymentMode {
 }
 
 model Vendor {
-  id            String  @id @default(cuid())
+  id               String  @id @default(cuid())
   /// VEN-0001, sequential.
-  vendorCode    String  @unique
-  legalName     String
-  tradeName     String?
-  category      String
-  contactPerson String?
-  phone         String?
-  email         String?
-  address       String?
-  city          String?
-  state         String?
-  pincode       String?
+  vendorCode       String  @unique
+  legalName        String
+  tradeName        String?
+  category         String
+  contactPerson    String?
+  phone            String?
+  email            String?
+  address          String?
+  city             String?
+  state            String?
+  pincode          String?
   /// Unique when present: one GST registration is one vendor.
-  gstin         String? @unique
-  pan           String?
-  udyamNumber   String?
+  gstin            String? @unique
+  pan              String?
+  udyamNumber      String?
   paymentTermsDays Int?
 
   bankAccountName   String?
@@ -2616,15 +2621,15 @@ model Vendor {
   bankBranch        String?
   upiId             String?
 
-  notes        String?
-  status       VendorStatus @default(PENDING_APPROVAL)
+  notes         String?
+  status        VendorStatus @default(PENDING_APPROVAL)
   /// Why the vendor is awaiting (re-)approval, rejected or inactive.
-  statusNote   String?
-  createdById  String
+  statusNote    String?
+  createdById   String
   /// Whoever last sent the vendor for (re-)approval. They may not approve it themselves.
   submittedById String?
-  reviewedById String?
-  reviewedAt   DateTime?
+  reviewedById  String?
+  reviewedAt    DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2663,29 +2668,29 @@ model VendorDocument {
 }
 
 model VendorPayment {
-  id             String              @id @default(cuid())
+  id            String              @id @default(cuid())
   /// VP-YYYYMM-0001, sequential within the month.
-  paymentNumber  String              @unique
-  vendorId       String
-  invoiceNumber  String?
-  invoiceDate    DateTime?           @db.Date
-  dueDate        DateTime?           @db.Date
-  description    String
-  amount         Float
-  departmentId   String?
-  status         VendorPaymentStatus @default(PENDING_APPROVAL)
+  paymentNumber String              @unique
+  vendorId      String
+  invoiceNumber String?
+  invoiceDate   DateTime?           @db.Date
+  dueDate       DateTime?           @db.Date
+  description   String
+  amount        Float
+  departmentId  String?
+  status        VendorPaymentStatus @default(PENDING_APPROVAL)
 
-  requestedById  String
-  approverId     String?
-  decidedAt      DateTime?
-  decisionNote   String?
-  cancelledAt    DateTime?
-  cancelReason   String?
+  requestedById String
+  approverId    String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  cancelledAt   DateTime?
+  cancelReason  String?
 
   /// Running totals of the transactions below, kept in step on every write.
-  paidAmount     Float               @default(0)
-  tdsAmount      Float               @default(0)
-  paidAt         DateTime?
+  paidAmount Float     @default(0)
+  tdsAmount  Float     @default(0)
+  paidAt     DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2728,9 +2733,9 @@ model VendorPaymentTransaction {
 
 /// How an employee's day is judged on time or late.
 enum AttendanceMode {
-  FACULTY     // first class start / last class end at the centre, from Schedule
+  FACULTY // first class start / last class end at the centre, from Schedule
   FIXED_HOURS // centre default in/out, or the employee's own override
-  REMOTE      // work from home: a punch at least every 2 hours between IN and OUT
+  REMOTE // work from home: a punch at least every 2 hours between IN and OUT
 }
 
 enum AttendancePunchType {
@@ -2747,31 +2752,31 @@ enum AttendanceSource {
 /// One IN / OUT / PUNCH. Day status (on time, late, early departure) is computed
 /// on read from these plus the schedule, so a later schedule edit is reflected.
 model AttendancePunch {
-  id          String              @id @default(cuid())
-  employeeId  String
+  id           String              @id @default(cuid())
+  employeeId   String
   /// IST calendar day the punch belongs to.
-  date        DateTime            @db.Date
-  type        AttendancePunchType
-  at          DateTime
-  latitude    Float?
-  longitude   Float?
+  date         DateTime            @db.Date
+  type         AttendancePunchType
+  at           DateTime
+  latitude     Float?
+  longitude    Float?
   /// Nearest centre with coordinates, and the distance to it.
-  centreId    String?
-  distanceM   Int?
+  centreId     String?
+  distanceM    Int?
   /// Further than the nearest centre's geofence radius. Recorded, but flagged.
-  offSite     Boolean             @default(false)
+  offSite      Boolean             @default(false)
   /// Integrity hints: PICKED_PLACE (a named place chosen, not a GPS fix), etc.
-  flags       String[]            @default([])
+  flags        String[]            @default([])
   /// Place name WhatsApp sent with a picked place (null for a current-location share).
-  placeName   String?
+  placeName    String?
   /// WhatsApp's address for a picked place, else a Google reverse-geocoded address.
   placeAddress String?
-  source      AttendanceSource    @default(WHATSAPP)
+  source       AttendanceSource    @default(WHATSAPP)
   /// Meta message id. Unique, because Meta re-delivers webhooks.
-  waMessageId String?             @unique
-  note        String?
-  createdById String?
-  createdAt   DateTime            @default(now())
+  waMessageId  String?             @unique
+  note         String?
+  createdById  String?
+  createdAt    DateTime            @default(now())
 
   employee  Employee  @relation("AttendancePunchEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
   centre    Centre?   @relation(fields: [centreId], references: [id], onDelete: SetNull)
@@ -2813,4 +2818,135 @@ model AttendanceFailure {
 
   @@index([createdAt])
   @@index([employeeId])
+}
+
+// ─── LOOP (task management) ─────────────────────────────────────────────────
+//
+// One place for every piece of work: what used to be a manager→report Task and
+// what used to be a PersonalTodo are both LoopTasks now.
+//
+// Visibility is by involvement, never by role (see apps/api/src/utils/loop.ts):
+// the owner, assignees and stakeholders, the reporting managers up the chain of
+// the owner and assignees, and the Super Admin. A private task (a personal
+// to-do) is the owner's alone — no managers, no Super Admin.
+
+enum LoopTaskStatus {
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  DONE
+  CANCELLED
+}
+
+enum LoopMemberRole {
+  ASSIGNEE
+  STAKEHOLDER
+}
+
+model LoopTask {
+  id          String         @id @default(cuid())
+  title       String
+  description String?
+  status      LoopTaskStatus @default(TODO)
+  priority    TaskPriority   @default(MEDIUM)
+  dueDate     DateTime?
+  /// Personal to-do: visible to the owner only, never shared, no notifications to others.
+  isPrivate   Boolean        @default(false)
+  category    String?
+  ownerId     String
+  completedAt DateTime?
+
+  // Reminder + Google Calendar mirror — carried over from PersonalTodo, private tasks only.
+  reminderType  ReminderType @default(NONE)
+  reminderAt    DateTime?
+  googleEventId String?
+
+  // The hourly sweep's "sent once per deadline" stamps; cleared when dueDate moves.
+  dueSoonSentAt DateTime?
+  overdueSentAt DateTime?
+
+  owner       Employee         @relation("LoopTaskOwner", fields: [ownerId], references: [id])
+  members     LoopTaskMember[]
+  comments    LoopComment[]
+  activity    LoopActivity[]
+  attachments LoopAttachment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([isPrivate])
+}
+
+/// One row per person on a task. Assignee wins if someone is somehow both.
+model LoopTaskMember {
+  id         String         @id @default(cuid())
+  taskId     String
+  employeeId String
+  role       LoopMemberRole
+  addedAt    DateTime       @default(now())
+
+  task     LoopTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, employeeId])
+  @@index([employeeId, role])
+}
+
+model LoopComment {
+  id         String    @id @default(cuid())
+  taskId     String
+  authorId   String
+  body       String
+  parentId   String?
+  /// Employee ids @mentioned in the body; each gets a notice.
+  mentionIds String[]  @default([])
+  editedAt   DateTime?
+
+  task    LoopTask      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author  Employee      @relation(fields: [authorId], references: [id])
+  parent  LoopComment?  @relation("LoopCommentReplies", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies LoopComment[] @relation("LoopCommentReplies")
+
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+}
+
+/// Who changed what, when — status, due date, people, title. Never edited.
+model LoopActivity {
+  id      String  @id @default(cuid())
+  taskId  String
+  actorId String?
+  /// CREATED | STATUS | DUE_DATE | PRIORITY | TITLE | ASSIGNEE_ADDED | ASSIGNEE_REMOVED |
+  /// STAKEHOLDER_ADDED | STAKEHOLDER_REMOVED | OWNER | ATTACHMENT | IMPORTED
+  type    String
+  data    Json?
+
+  task  LoopTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor Employee? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+}
+
+model LoopAttachment {
+  id           String  @id @default(cuid())
+  taskId       String
+  uploadedById String?
+  url          String
+  name         String
+  size         Int?
+  mimeType     String?
+
+  task       LoopTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy Employee? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([url])
 }

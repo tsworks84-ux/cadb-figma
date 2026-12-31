@@ -26,8 +26,7 @@ import { bonusRoutes } from "./routes/v1/bonus.js";
 import { leavePolicyRoutes } from "./routes/v1/leavePolicies.js";
 import { holidayRoutes } from "./routes/v1/holidays.js";
 import { teamRoutes } from "./routes/v1/team.js";
-import { taskRoutes } from "./routes/v1/tasks.js";
-import { todoRoutes } from "./routes/v1/todos.js";
+import { loopRoutes } from "./routes/v1/loop.js";
 import { googleCalendarRoutes } from "./routes/v1/googleCalendar.js";
 import { announcementRoutes } from "./routes/v1/announcements.js";
 import { reportRoutes } from "./routes/v1/reports.js";
@@ -59,6 +58,7 @@ import { runRemotePunchReminders } from "./utils/attendance/conversation.js";
 import { backfillPunchAddresses } from "./utils/attendance/geocode.js";
 import { confirmExpiredProbations } from "./utils/probation.js";
 import { runExamStageSweep } from "./utils/examSweep.js";
+import { runLoopSweep } from "./utils/loopSweep.js";
 import { drainNotifications } from "./utils/notify/dispatcher.js";
 import { createReadStream, existsSync } from "fs";
 import { dirname, extname, resolve, sep } from "path";
@@ -138,8 +138,7 @@ await server.register(bonusRoutes, { prefix: "/api/v1" });
 await server.register(leavePolicyRoutes, { prefix: "/api/v1/leave-policies" });
 await server.register(holidayRoutes, { prefix: "/api/v1/holidays" });
 await server.register(teamRoutes, { prefix: "/api/v1/employees" });
-await server.register(taskRoutes, { prefix: "/api/v1/tasks" });
-await server.register(todoRoutes, { prefix: "/api/v1/todos" });
+await server.register(loopRoutes, { prefix: "/api/v1/loop" });
 await server.register(googleCalendarRoutes, { prefix: "/api/v1/auth/google" });
 await server.register(announcementRoutes, { prefix: "/api/v1/announcements" });
 await server.register(reportRoutes, { prefix: "/api/v1/reports" });
@@ -283,6 +282,18 @@ try {
   };
   await runExamSweep();
   setInterval(runExamSweep, 60 * 60 * 1000).unref();
+
+  // Loop: due-within-24h reminders and overdue alerts, once per deadline.
+  const runLoopTaskSweep = async () => {
+    try {
+      const { reminders, overdue } = await runLoopSweep();
+      if (reminders || overdue) console.log(`Loop sweep: ${reminders} reminder(s), ${overdue} overdue alert(s)`);
+    } catch (err) {
+      server.log.error({ err }, "Loop sweep failed");
+    }
+  };
+  await runLoopTaskSweep();
+  setInterval(runLoopTaskSweep, 60 * 60 * 1000).unref();
 
   // Work-from-home attendance: nudge anyone whose 2-hourly punch is about due.
   const runPunchReminders = async () => {
