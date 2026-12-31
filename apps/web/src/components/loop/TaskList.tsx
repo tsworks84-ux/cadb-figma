@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckCircle2, ChevronDown, Circle, Lock, MessageSquare, Paperclip } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, Circle, Lock, MessageSquare, Paperclip } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { apiError, useInvalidateLoop, type LoopTaskRow } from "./api";
@@ -28,13 +28,15 @@ function groupOf(t: LoopTaskRow): GroupKey {
 }
 
 export function TaskList({
-  tasks, onOpen, grouped = true, showOwner = false, emptyText = "Nothing here.",
+  tasks, onOpen, grouped = true, showOwner = false, emptyText = "Nothing here.", hideMeeting = false,
 }: {
   tasks: LoopTaskRow[];
   onOpen: (id: string) => void;
   grouped?: boolean;
   showOwner?: boolean;
   emptyText?: string;
+  /** Inside a meeting, every row is from that meeting — don't repeat it. */
+  hideMeeting?: boolean;
 }) {
   if (tasks.length === 0) {
     return <div className="rounded-lg border border-dashed border-gray-200 bg-white py-12 text-center text-sm text-gray-500">{emptyText}</div>;
@@ -42,7 +44,7 @@ export function TaskList({
   if (!grouped) {
     return (
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-        {tasks.map((t) => <Row key={t.id} task={t} onOpen={onOpen} showOwner={showOwner} />)}
+        {tasks.map((t) => <Row key={t.id} task={t} onOpen={onOpen} showOwner={showOwner} hideMeeting={hideMeeting} />)}
       </div>
     );
   }
@@ -72,7 +74,7 @@ function Group({ label, tone, tasks, onOpen, showOwner }: { label: string; tone:
   );
 }
 
-function Row({ task, onOpen, showOwner }: { task: LoopTaskRow; onOpen: (id: string) => void; showOwner: boolean }) {
+function Row({ task, onOpen, showOwner, hideMeeting = false }: { task: LoopTaskRow; onOpen: (id: string) => void; showOwner: boolean; hideMeeting?: boolean }) {
   const myId = useAuthStore((s) => s.user?.id);
   const invalidate = useInvalidateLoop();
   const canTick = !!myId && (task.owner.id === myId || task.assignees.some((a) => a.id === myId));
@@ -109,7 +111,12 @@ function Row({ task, onOpen, showOwner }: { task: LoopTaskRow; onOpen: (id: stri
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
           <span className={overdue ? "font-medium text-red-600" : ""}>{done && task.completedAt ? `Done ${dueLabel(task.completedAt)}` : dueLabel(task.dueDate)}</span>
-          {showOwner && !task.isPrivate && <span className="truncate">from {personName(task.owner)}</span>}
+          {showOwner && !task.isPrivate && !task.meeting && <span className="truncate">from {personName(task.owner)}</span>}
+          {task.meeting && !hideMeeting && (
+            <span className="inline-flex min-w-0 max-w-[16rem] items-center gap-1 truncate text-[#2C3E7C]">
+              <CalendarDays size={12} className="shrink-0" /> <span className="truncate">{task.meeting.title}</span>
+            </span>
+          )}
           {task.commentCount > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare size={12} /> {task.commentCount}</span>}
           {task.attachmentCount > 0 && <span className="inline-flex items-center gap-0.5"><Paperclip size={12} /> {task.attachmentCount}</span>}
         </div>

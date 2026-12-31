@@ -39,6 +39,9 @@ export const NOTIFY_EVENTS = [
   "LOOP_TASK_MENTIONED",
   "LOOP_TASK_DUE_SOON",
   "LOOP_TASK_OVERDUE",
+  "LOOP_MEETING_INVITED",
+  "LOOP_MEETING_CHANGED",
+  "LOOP_MEETING_MINUTES",
 ] as const;
 
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
@@ -108,6 +111,9 @@ export const EVENT_META: Record<NotifyEvent, EventMeta> = {
   LOOP_TASK_MENTIONED:      { group: "Loop", label: "Mentioned in a comment",     audience: "The person mentioned",                channels: ["EMAIL", "IN_APP"] },
   LOOP_TASK_DUE_SOON:       { group: "Loop", label: "Task due within 24 hours",   audience: "Assignees",                           channels: ["EMAIL", "IN_APP"] },
   LOOP_TASK_OVERDUE:        { group: "Loop", label: "Task overdue",               audience: "Assignees, owner",                    channels: ["EMAIL", "IN_APP"] },
+  LOOP_MEETING_INVITED:     { group: "Loop", label: "Invited to a meeting",       audience: "New attendees",                       channels: ["EMAIL", "IN_APP"] },
+  LOOP_MEETING_CHANGED:     { group: "Loop", label: "Meeting rescheduled or cancelled", audience: "Attendees",                     channels: ["EMAIL", "IN_APP"] },
+  LOOP_MEETING_MINUTES:     { group: "Loop", label: "Meeting minutes posted",     audience: "Attendees",                           channels: ["IN_APP"] },
 };
 
 /** Events whose notice goes back to the person who raised the request. */

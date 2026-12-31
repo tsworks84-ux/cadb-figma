@@ -35,7 +35,11 @@ export type LoopTaskRow = {
   stakeholders: Person[];
   commentCount: number;
   attachmentCount: number;
+  /** The meeting this was raised in — only when the viewer is in that meeting. */
+  meeting: MeetingRef | null;
 };
+
+export type MeetingRef = { id: string; title: string; startsAt: string };
 
 export type LoopComment = {
   id: string;
@@ -72,9 +76,49 @@ export type LoopTaskDetail = Omit<LoopTaskRow, "commentCount" | "attachmentCount
   comments: LoopComment[];
   activity: LoopActivity[];
   attachments: LoopAttachment[];
+  meeting: MeetingRef | null;
   access: LoopAccess;
   can: { edit: boolean; changeStatus: boolean; attach: boolean; comment: boolean; delete: boolean };
 };
+
+// ─── meetings ────────────────────────────────────────────────────────────────
+
+export type MeetingStatus = "SCHEDULED" | "HELD" | "CANCELLED";
+export type MeetingAccess = "MANAGE" | "NOTES" | "VIEW";
+export type Attendee = Person & { isNoteTaker: boolean };
+
+export type LoopMeetingRow = {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string | null;
+  location: string | null;
+  status: MeetingStatus;
+  seriesId: string | null;
+  organizer: Person;
+  attendees: Attendee[];
+  access: MeetingAccess;
+  itemCount: number;
+  openItemCount: number;
+};
+
+type SeriesSibling = { id: string; title: string; startsAt: string; status: MeetingStatus } | null;
+
+export type LoopMeetingDetail = Omit<LoopMeetingRow, "itemCount" | "openItemCount"> & {
+  organizerId: string;
+  agenda: string | null;
+  minutes: string | null;
+  decisions: string | null;
+  createdAt: string;
+  updatedAt: string;
+  can: { edit: boolean; writeNotes: boolean; addItems: boolean; delete: boolean };
+  items: LoopTaskRow[];
+  carryOver: LoopTaskRow[];
+  previous: SeriesSibling;
+  next: SeriesSibling;
+};
+
+export type MeetingWhen = "upcoming" | "past";
 
 export type LoopMe = { id: string; isSuperAdmin: boolean; hasTeam: boolean; overdue: number; calendarConnected: boolean };
 
@@ -97,6 +141,8 @@ export const loopKeys = {
   task: (id: string) => ["loop", "task", id] as const,
   team: ["loop", "team"] as const,
   people: ["loop", "people"] as const,
+  meetings: (when: MeetingWhen, everyone: boolean, q?: string) => ["loop", "meetings", when, everyone, q ?? ""] as const,
+  meeting: (id: string) => ["loop", "meeting", id] as const,
 };
 
 export function useLoopMe() {
@@ -133,6 +179,26 @@ export function useLoopTeam(enabled: boolean) {
     queryFn: () => api.get("/api/v1/loop/team").then((r) => r.data.data as TeamRow[]),
     enabled,
     staleTime: 30_000,
+  });
+}
+
+export function useLoopMeetings(when: MeetingWhen, everyone: boolean, q?: string, enabled = true) {
+  return useQuery({
+    queryKey: loopKeys.meetings(when, everyone, q),
+    queryFn: () =>
+      api.get("/api/v1/loop/meetings", { params: { when, everyone: everyone ? "1" : undefined, q: q || undefined } })
+        .then((r) => r.data.data as LoopMeetingRow[]),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useLoopMeeting(id: string | null) {
+  return useQuery({
+    queryKey: loopKeys.meeting(id ?? ""),
+    queryFn: () => api.get(`/api/v1/loop/meetings/${id}`).then((r) => r.data.data as LoopMeetingDetail),
+    enabled: !!id,
+    retry: false,
   });
 }
 

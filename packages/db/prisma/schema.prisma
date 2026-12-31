@@ -464,6 +464,8 @@ model Employee {
   loopComments           LoopComment[]
   loopActivity           LoopActivity[]
   loopAttachments        LoopAttachment[]
+  loopMeetingsOrganized  LoopMeeting[]              @relation("LoopMeetingOrganizer")
+  loopMeetingSeats       LoopMeetingAttendee[]
   googleCalendar         GoogleCalendarConnection?
   announcements          Announcement[]             @relation("AnnouncementAuthor")
   announcementViews      AnnouncementView[]         @relation("AnnouncementViewer")
@@ -2843,6 +2845,60 @@ enum LoopMemberRole {
   STAKEHOLDER
 }
 
+enum LoopMeetingStatus {
+  SCHEDULED
+  HELD
+  CANCELLED
+}
+
+/// A meeting: who was in it, its agenda, minutes and decisions, and the action
+/// items it produced (LoopTasks pointing back with meetingId). Seen by the
+/// organiser, the attendees and the Super Admin only. An attendee sees only the
+/// action items they are on; the organiser and note-takers see them all.
+model LoopMeeting {
+  id          String            @id @default(cuid())
+  title       String
+  startsAt    DateTime
+  endsAt      DateTime?
+  /// Room, centre or video-call link.
+  location    String?
+  agenda      String?
+  minutes     String?
+  decisions   String?
+  status      LoopMeetingStatus @default(SCHEDULED)
+  /// Meetings of one recurring series share this id (the first meeting's id); null for a one-off.
+  /// Open action items from earlier meetings in the series carry over into later ones.
+  seriesId    String?
+  organizerId String
+
+  organizer Employee              @relation("LoopMeetingOrganizer", fields: [organizerId], references: [id])
+  attendees LoopMeetingAttendee[]
+  tasks     LoopTask[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizerId])
+  @@index([startsAt])
+  @@index([seriesId])
+}
+
+/// One row per invited person (the organiser is not listed here). Note-takers
+/// may write the agenda, minutes and decisions and add action items.
+model LoopMeetingAttendee {
+  id          String   @id @default(cuid())
+  meetingId   String
+  employeeId  String
+  isNoteTaker Boolean  @default(false)
+  addedAt     DateTime @default(now())
+
+  meeting  LoopMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, employeeId])
+  @@index([employeeId])
+}
+
 model LoopTask {
   id          String         @id @default(cuid())
   title       String
@@ -2861,6 +2917,9 @@ model LoopTask {
   reminderAt    DateTime?
   googleEventId String?
 
+  /// The meeting this task was raised in as an action item. Its owner is the meeting's organiser.
+  meetingId String?
+
   // The hourly sweep's "sent once per deadline" stamps; cleared when dueDate moves.
   dueSoonSentAt DateTime?
   overdueSentAt DateTime?
@@ -2870,11 +2929,13 @@ model LoopTask {
   comments    LoopComment[]
   activity    LoopActivity[]
   attachments LoopAttachment[]
+  meeting     LoopMeeting?     @relation(fields: [meetingId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([ownerId])
+  @@index([meetingId])
   @@index([status])
   @@index([dueDate])
   @@index([isPrivate])

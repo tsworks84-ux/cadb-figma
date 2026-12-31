@@ -82,6 +82,10 @@ export type NotifyPayload = {
   taskStatus?: string;       // human label, e.g. "In progress"
   actorName?: string;        // who did the thing
   commentExcerpt?: string;
+  meetingTitle?: string;
+  meetingWhen?: string;      // "Fri, 02 Jan 2027, 10:00 am – 11:00 am"
+  meetingLocation?: string;
+  meetingChange?: string;    // "Rescheduled" | "Cancelled"
 
   // Shared
   reason?: string;
@@ -540,8 +544,37 @@ export function renderEmail(event: NotifyEvent, p: NotifyPayload): { subject: st
         ),
       };
 
+    case "LOOP_MEETING_INVITED":
+      return {
+        subject: `Meeting: ${p.meetingTitle} — ${p.meetingWhen}`,
+        html: shell(
+          "You're invited to a meeting",
+          `Dear ${esc(p.recipientName)}, ${esc(p.actorName)} added you to the meeting below in Loop.`,
+          row("Meeting", p.meetingTitle) + row("When", p.meetingWhen) + optionalRow("Where", p.meetingLocation) +
+            optionalRow("Agenda", p.commentExcerpt),
+          "Open meeting →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
+    case "LOOP_MEETING_CHANGED":
+      return {
+        subject: `${p.meetingChange}: ${p.meetingTitle}`,
+        html: shell(
+          p.meetingChange === "Cancelled" ? "A meeting has been cancelled" : "A meeting has been rescheduled",
+          `Dear ${esc(p.recipientName)}, ${esc(p.actorName)} ${p.meetingChange === "Cancelled" ? "cancelled" : "moved"} the meeting below.`,
+          row("Meeting", p.meetingTitle) + row(p.meetingChange === "Cancelled" ? "Was" : "Now", p.meetingWhen) +
+            optionalRow("Where", p.meetingLocation),
+          "Open meeting →",
+          p.link,
+          "Centum Academy Loop",
+        ),
+      };
+
     case "LOOP_TASK_STATUS_CHANGED":
     case "LOOP_TASK_COMMENTED":
+    case "LOOP_MEETING_MINUTES":
       return null;
   }
 }
@@ -662,6 +695,9 @@ export function whatsappTemplate(event: NotifyEvent, p: NotifyPayload): { name: 
     case "LOOP_TASK_MENTIONED":
     case "LOOP_TASK_DUE_SOON":
     case "LOOP_TASK_OVERDUE":
+    case "LOOP_MEETING_INVITED":
+    case "LOOP_MEETING_CHANGED":
+    case "LOOP_MEETING_MINUTES":
       return null;
   }
 }
@@ -751,5 +787,11 @@ export function renderInApp(event: NotifyEvent, p: NotifyPayload): { title: stri
       return { title: `Due soon: ${p.taskTitle}`, body: `Due ${p.taskDue}` };
     case "LOOP_TASK_OVERDUE":
       return { title: `Overdue: ${p.taskTitle}`, body: `Was due ${p.taskDue}${p.ownerName ? ` · ${p.ownerName}` : ""}` };
+    case "LOOP_MEETING_INVITED":
+      return { title: `${p.actorName} invited you: ${p.meetingTitle}`, body: `${p.meetingWhen}${p.meetingLocation ? ` · ${p.meetingLocation}` : ""}` };
+    case "LOOP_MEETING_CHANGED":
+      return { title: `${p.meetingChange}: ${p.meetingTitle}`, body: p.meetingChange === "Cancelled" ? `Was ${p.meetingWhen}` : `Now ${p.meetingWhen}` };
+    case "LOOP_MEETING_MINUTES":
+      return { title: `Minutes posted: ${p.meetingTitle}`, body: `${p.meetingWhen} · by ${p.actorName}` };
   }
 }

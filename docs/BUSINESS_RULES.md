@@ -304,6 +304,16 @@ Replaced Tasks (manager → report) and My To-Do. Who sees what: ACCESS_CONTROL.
   action. Hourly sweep (`utils/loopSweep.ts`) sends due-soon/overdue once per deadline; moving the due date re-arms it.
 - **Team view:** everyone below you in the reporting chain (everyone, for the Super Admin) with open / overdue /
   blocked / done-this-week counts. Private to-dos are never counted. My Team's task counts come from Loop too.
+- **Meetings** (Loop → Meetings): title, date and start/end time (IST), place or call link, attendees, note-takers,
+  agenda, minutes, decisions. Status Scheduled → Held (the organiser marks it; attendees get a bell notice that
+  minutes are up) or Cancelled (restorable). **Action items** are added inside the meeting by the organiser or a
+  note-taker; each is a normal task owned by the organiser, needs at least one assignee (anyone on staff), and shows in
+  the assignee's My work with the usual reminders. Deleting a meeting keeps its action items as ordinary tasks.
+- **Recurring meetings:** "Schedule next meeting" copies title, place, attendees and note-takers to a later date (it
+  must be after this one; people who have left are dropped) and ties both into one series (`seriesId`). Every meeting
+  in a series lists the still-open action items of the earlier ones as *Carried over* until they are done or cancelled.
+- **Meeting notices:** invited (email + bell), rescheduled or cancelled (email + bell), minutes posted (bell). Upcoming
+  = from today (IST) on; past = before today.
 - Migration `20261231101949_loop` copied every old `Task` (assigner → owner) with its comments and attachment, and
   every `PersonalTodo` (→ private task). The old tables are left in place for rollback; nothing reads them.
 

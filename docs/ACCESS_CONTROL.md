@@ -126,6 +126,20 @@ reporting chain** (`reportingToId`, any depth — not department heads) of the o
 - Anyone on staff can put anyone on a task. A task someone may not see answers **404**, not 403.
 - @mentions only reach people already on the task, so a mention never exposes a task.
 
+**Meetings** (`routes/v1/loopMeetings.ts`, rule `meetingAccess` in `utils/loop.ts`). A meeting is visible only to its
+**organiser**, its **attendees** and the **Super Admin** — managers up the chain do *not* see their people's meetings
+(404). Inside a meeting:
+- Organiser (and Super Admin): edit details and people, mark held / cancel / restore, schedule the next one, delete,
+  add action items; sees every action item.
+- Note-taker (an attendee the organiser ticks): write agenda, minutes and decisions, add action items; sees every
+  action item of that meeting and can open each one read-and-comment (`taskAccess` VIEW).
+- Attendee: reads the meeting and its minutes, and sees **only the action items they are on**.
+- An action item is an ordinary Loop task with `meetingId`, owned by the organiser, who keeps MANAGE on it even after
+  handing it on. Everyone else's access to it is the normal task rule; the meeting's name is shown on the task only to
+  people in the meeting.
+- "Carried over" items (still-open items from earlier meetings in the series) follow the same rules: the organiser
+  sees all; others see those they are on or could see as that earlier meeting's organiser / note-taker.
+
 ## 4. Known traps
 
 1. **Hard-coded role checks.** Many endpoints were written as `requireRole("SUPER_ADMIN", "HR_ADMIN")`

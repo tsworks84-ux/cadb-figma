@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Search, X } from "lucide-react";
 import { resolvePhotoUrl } from "@/lib/utils";
-import type { LoopPriority, LoopStatus, Person } from "./api";
+import type { LoopPriority, LoopStatus, MeetingStatus, Person } from "./api";
 
 export const BRAND = "#2C3E7C";
 
@@ -146,6 +146,45 @@ export function ago(iso: string): string {
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d ago`;
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+// ─── meeting times (IST) ─────────────────────────────────────────────────────
+
+export const MEETING_STATUS_META: Record<MeetingStatus, { label: string; pill: string }> = {
+  SCHEDULED: { label: "Scheduled", pill: "bg-blue-50 text-blue-700" },
+  HELD:      { label: "Held",      pill: "bg-emerald-50 text-emerald-700" },
+  CANCELLED: { label: "Cancelled", pill: "bg-gray-100 text-gray-500 line-through" },
+};
+
+export const istDayKey = (iso: string | Date) => dayKey(new Date(iso));
+
+/** "10:00 am" in IST. */
+export const istTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-IN", { timeZone: IST, hour: "numeric", minute: "2-digit" });
+
+/** "Today, 10:00 am – 11:00 am" / "Fri 2 Jan, 10:00 am". */
+export function meetingWhenLabel(startsAt: string, endsAt?: string | null): string {
+  const day = dueLabel(startsAt).replace(/,.*$/, "");
+  const weekday = new Date(startsAt).toLocaleDateString("en-IN", { timeZone: IST, weekday: "short" });
+  const dayPart = /^(Today|Tomorrow|Yesterday)$/.test(day) ? day : `${weekday} ${day}`;
+  return `${dayPart}, ${istTime(startsAt)}${endsAt ? ` – ${istTime(endsAt)}` : ""}`;
+}
+
+/** Date and HH:MM (IST) of an instant, for date/time inputs. */
+export function splitInstant(iso: string | null | undefined): { date: string; time: string } {
+  if (!iso) return { date: "", time: "" };
+  const d = new Date(iso);
+  return { date: dayKey(d), time: d.toLocaleTimeString("en-GB", { timeZone: IST, hour: "2-digit", minute: "2-digit" }) };
+}
+
+/** An IST date + time back to an ISO instant. */
+export const joinInstant = (date: string, time: string) => new Date(`${date}T${time || "00:00"}:00+05:30`).toISOString();
+
+/** Add days to a YYYY-MM-DD. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00+05:30`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return dayKey(d);
 }
 
 // ─── people picker ───────────────────────────────────────────────────────────

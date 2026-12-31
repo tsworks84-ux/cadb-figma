@@ -10,8 +10,8 @@ import { pipeline } from "stream/promises";
 import { authenticate } from "../../middleware/authenticate.js";
 import { WORKING_STATUSES } from "../../utils/staffStatus.js";
 import {
-  OPEN_STATUSES, isSuperAdmin, loadTaskAccess, parseDue,
-  reportingChainBelow, taskAccess, visibleTaskWhere, type TaskWhere,
+  OPEN_STATUSES, PERSON, TASK_MEETING_SELECT, isSuperAdmin, loadTaskAccess, meetingAccess, notWorking, parseDue,
+  reportingChainBelow, taskAccess, taskRowSelect, toTaskRow, visibleTaskWhere, type TaskWhere,
 } from "../../utils/loop.js";
 import { excerpt, notifyLoop } from "../../utils/notify/loop.js";
 import {
@@ -40,7 +40,6 @@ const ALLOWED_MIME = new Set([
   "text/plain", "text/csv",
 ]);
 
-const PERSON = { id: true, firstName: true, lastName: true, employeeCode: true, photoUrl: true } as const;
 const STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "DONE", "CANCELLED"] as const;
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
 const MAX_PEOPLE = 50;
@@ -88,17 +87,6 @@ const commentSchema = z.object({
   parentId: z.string().optional().nullable(),
   mentionIds: z.array(z.string()).max(MAX_PEOPLE).default([]),
 });
-
-/** Only people still on staff can be put on a task. Returns the ids that are not. */
-async function notWorking(ids: string[]): Promise<string[]> {
-  if (ids.length === 0) return [];
-  const found = await prisma.employee.findMany({
-    where: { id: { in: ids }, deletedAt: null, status: { in: [...WORKING_STATUSES] } },
-    select: { id: true },
-  });
-  const ok = new Set(found.map((e) => e.id));
-  return ids.filter((id) => !ok.has(id));
-}
 
 /** Mirror a private task into its owner's calendar; best-effort. */
 async function syncCalendar(task: {
@@ -225,29 +213,14 @@ export async function loopRoutes(fastify: FastifyInstance) {
     const closedFirst = status === "done";
     const tasks = await prisma.loopTask.findMany({
       where: { AND: and },
-      select: {
-        id: true, title: true, status: true, priority: true, dueDate: true, isPrivate: true, category: true,
-        completedAt: true, createdAt: true, updatedAt: true,
-        owner: { select: PERSON },
-        members: { select: { role: true, employee: { select: PERSON } }, orderBy: { addedAt: "asc" } },
-        _count: { select: { comments: true, attachments: true } },
-      },
+      select: taskRowSelect(me),
       orderBy: closedFirst
         ? [{ completedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }]
         : [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
       take: 500,
     });
 
-    return reply.send({
-      success: true,
-      data: tasks.map(({ members, _count, ...t }) => ({
-        ...t,
-        assignees: members.filter((m) => m.role === "ASSIGNEE").map((m) => m.employee),
-        stakeholders: members.filter((m) => m.role === "STAKEHOLDER").map((m) => m.employee),
-        commentCount: _count.comments,
-        attachmentCount: _count.attachments,
-      })),
-    });
+    return reply.send({ success: true, data: tasks.map((t) => toTaskRow(user, t)) });
   });
 
   // ── Team: who's doing what ─────────────────────────────────────────────────
@@ -303,17 +276,23 @@ export async function loopRoutes(fastify: FastifyInstance) {
         comments: { include: { author: { select: PERSON } }, orderBy: { createdAt: "asc" } },
         activity: { include: { actor: { select: PERSON } }, orderBy: { createdAt: "asc" } },
         attachments: { include: { uploadedBy: { select: PERSON } }, orderBy: { createdAt: "asc" } },
+        meeting: TASK_MEETING_SELECT,
       },
     });
     if (!task) return notFound(reply);
     const access = await taskAccess(user, task);
     if (!access) return notFound(reply);
 
-    const { members, dueSoonSentAt, overdueSentAt, googleEventId, ...rest } = task;
+    const { members, dueSoonSentAt, overdueSentAt, googleEventId, meeting, meetingId, ...rest } = task;
+    // Name the meeting only to someone who could open it.
+    const meetingRef = meeting && meetingAccess(user, meeting)
+      ? { id: meeting.id, title: meeting.title, startsAt: meeting.startsAt }
+      : null;
     return reply.send({
       success: true,
       data: {
         ...rest,
+        meeting: meetingRef,
         assignees: members.filter((m) => m.role === "ASSIGNEE").map((m) => m.employee),
         stakeholders: members.filter((m) => m.role === "STAKEHOLDER").map((m) => m.employee),
         access,

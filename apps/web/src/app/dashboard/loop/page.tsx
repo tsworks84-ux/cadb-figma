@@ -3,14 +3,20 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarCheck, CalendarPlus, Plus, Repeat2, Search, Users } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CalendarDays, CalendarPlus, Plus, Repeat2, Search, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { useDebounce } from "@/hooks/useDebounce";
 import { ExamTasksInTodo } from "@/components/exams/ExamTaskList";
-import { useLoopMe, useLoopTasks, useLoopTeam, useInvalidateLoop, apiError, type Scope, type StatusFilter, type TeamRow } from "@/components/loop/api";
+import {
+  useLoopMe, useLoopMeetings, useLoopTasks, useLoopTeam, useInvalidateLoop, apiError,
+  type MeetingWhen, type Scope, type StatusFilter, type TeamRow,
+} from "@/components/loop/api";
 import { TaskList } from "@/components/loop/TaskList";
 import { TaskDrawer } from "@/components/loop/TaskDrawer";
 import { TaskComposer } from "@/components/loop/TaskComposer";
+import { MeetingDrawer } from "@/components/loop/MeetingDrawer";
+import { MeetingComposer } from "@/components/loop/MeetingComposer";
+import { MeetingList } from "@/components/loop/MeetingList";
 import { Avatar, BRAND, personName } from "@/components/loop/shared";
 
 /**
@@ -19,16 +25,21 @@ import { Avatar, BRAND, personName } from "@/components/loop/shared";
  * reporting chain above them, and the Super Admin; private to-dos are the
  * owner's alone).
  *
- * URL: ?tab=mine|created|watching|team  &person=<id>  &task=<id>  &new=1&assignee=<id>
+ * Meetings live on their own tab: who was in it, agenda, minutes, decisions,
+ * and the action items raised there (ordinary tasks linked to the meeting).
+ *
+ * URL: ?tab=mine|created|watching|team|meetings  &person=<id>  &task=<id>  &new=1&assignee=<id>
+ *      &meeting=<id>  &newMeeting=1
  */
 
-type Tab = "mine" | "created" | "watching" | "team";
+type Tab = "mine" | "created" | "watching" | "team" | "meetings";
 
 const TABS: { key: Tab; label: string; hint: string }[] = [
   { key: "mine", label: "My work", hint: "Assigned to you, and your private to-dos" },
   { key: "created", label: "Created by me", hint: "Tasks you set for others" },
   { key: "watching", label: "Watching", hint: "Tasks you're a stakeholder on" },
   { key: "team", label: "Team", hint: "Who's doing what across your reporting line" },
+  { key: "meetings", label: "Meetings", hint: "Meetings you're in, their minutes and action items" },
 ];
 
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
@@ -58,6 +69,9 @@ function Loop() {
   const taskId = params.get("task");
   const composing = params.get("new") === "1";
   const presetAssignee = params.get("assignee");
+  const meetingId = params.get("meeting");
+  const composingMeeting = params.get("newMeeting") === "1";
+  const onMeetings = tab === "meetings";
 
   const [status, setStatus] = useState<StatusFilter>("open");
   const [search, setSearch] = useState("");
@@ -70,6 +84,11 @@ function Loop() {
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
+  // On a phone the tab bar scrolls sideways; keep the open tab in view.
+  useEffect(() => {
+    document.querySelector("[data-loop-tab-active='true']")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [tab, me?.hasTeam]);
+
   // Google Calendar connect returns here.
   useEffect(() => {
     const cal = params.get("calendar");
@@ -81,8 +100,8 @@ function Loop() {
   }, [params]);
 
   const visibleTabs = TABS.filter((t) => t.key !== "team" || me?.hasTeam);
-  const scope: Scope = tab;
-  const showList = tab !== "team" || !!personId || status !== "open" || !!q;
+  const scope: Scope = onMeetings ? "mine" : tab;
+  const showList = !onMeetings && (tab !== "team" || !!personId || status !== "open" || !!q);
   const { data: tasks = [], isLoading } = useLoopTasks(scope, status, tab === "team" ? personId : null, q, showList);
 
   const connectCalendar = async () => {
@@ -124,11 +143,11 @@ function Loop() {
             </button>
           ))}
           <button
-            onClick={() => setParams({ new: "1", assignee: null })}
+            onClick={() => setParams(onMeetings ? { newMeeting: "1" } : { new: "1", assignee: null })}
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-4 py-2 text-sm font-medium text-white active:opacity-90 sm:flex-none"
             style={{ backgroundColor: BRAND }}
           >
-            <Plus size={17} /> New task
+            <Plus size={17} /> {onMeetings ? "New meeting" : "New task"}
           </button>
         </div>
       </div>
@@ -141,11 +160,13 @@ function Loop() {
               key={t.key}
               onClick={() => setParams({ tab: t.key === "mine" ? null : t.key, person: null })}
               title={t.hint}
+              data-loop-tab-active={tab === t.key}
               className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                 tab === t.key ? "border-[#2C3E7C] text-gray-900" : "border-transparent text-gray-500 hover:text-gray-800"
               }`}
             >
               {t.key === "team" && <Users size={15} />}
+              {t.key === "meetings" && <CalendarDays size={15} />}
               {t.label}
               {t.key === "mine" && !!me?.overdue && (
                 <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold text-white">{me.overdue}</span>
@@ -155,7 +176,16 @@ function Loop() {
         </div>
       </div>
 
+      {onMeetings && (
+        <MeetingsPanel
+          myId={me?.id}
+          isSuperAdmin={!!me?.isSuperAdmin}
+          onOpen={(id) => setParams({ meeting: id })}
+        />
+      )}
+
       {/* Filters */}
+      {!onMeetings && (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="inline-flex rounded-lg bg-gray-100 p-1 text-sm">
           {STATUS_FILTERS.map((f) => (
@@ -178,6 +208,7 @@ function Loop() {
           />
         </div>
       </div>
+      )}
 
       {tab === "mine" && status === "open" && !q && <ExamTasksInTodo />}
 
@@ -201,7 +232,21 @@ function Loop() {
             />
       )}
 
+      {meetingId && (
+        <MeetingDrawer
+          meetingId={meetingId}
+          onClose={() => setParams({ meeting: null })}
+          onOpenTask={(id) => setParams({ task: id })}
+          onOpenMeeting={(id) => setParams({ meeting: id, task: null })}
+        />
+      )}
       {taskId && <TaskDrawer taskId={taskId} onClose={() => setParams({ task: null })} />}
+      {composingMeeting && (
+        <MeetingComposer
+          onClose={() => setParams({ newMeeting: null })}
+          onSaved={(id) => setParams({ newMeeting: null, tab: "meetings", meeting: id })}
+        />
+      )}
       {composing && (
         <TaskComposer
           defaultAssigneeIds={presetAssignee ? [presetAssignee] : []}
@@ -221,6 +266,58 @@ function emptyText(tab: Tab, status: StatusFilter, searching: boolean): string {
   if (tab === "created") return "You haven't set anyone a task yet.";
   if (tab === "watching") return "You're not following any tasks. Owners add you as a stakeholder.";
   return "No open tasks.";
+}
+
+// ─── meetings ────────────────────────────────────────────────────────────────
+
+function MeetingsPanel({ myId, isSuperAdmin, onOpen }: { myId?: string; isSuperAdmin: boolean; onOpen: (id: string) => void }) {
+  const [when, setWhen] = useState<MeetingWhen>("upcoming");
+  const [everyone, setEveryone] = useState(false);
+  const [search, setSearch] = useState("");
+  const q = useDebounce(search.trim(), 300);
+  const { data: meetings = [], isLoading } = useLoopMeetings(when, everyone, q);
+
+  const empty = q
+    ? "No meetings match your search."
+    : when === "upcoming"
+      ? "No upcoming meetings. Schedule one to record who's in it, the minutes and the action items."
+      : "No past meetings yet.";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="inline-flex rounded-lg bg-gray-100 p-1 text-sm">
+          {(["upcoming", "past"] as const).map((w) => (
+            <button
+              key={w}
+              onClick={() => setWhen(w)}
+              className={`flex-1 rounded-md px-3 py-1 font-medium capitalize transition-colors sm:flex-none ${when === w ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}
+            >
+              {w}
+            </button>
+          ))}
+        </div>
+        {isSuperAdmin && (
+          <label className="inline-flex items-center gap-2 text-sm text-gray-600">
+            <input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-[#2C3E7C] focus:ring-[#2C3E7C]" />
+            Everyone&apos;s meetings
+          </label>
+        )}
+        <div className="relative sm:ml-auto sm:w-72">
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search meetings and minutes…"
+            className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm placeholder:text-gray-400 focus:border-[#2C3E7C] focus:outline-none focus:ring-1 focus:ring-[#2C3E7C]"
+          />
+        </div>
+      </div>
+      {isLoading
+        ? <div className="py-12 text-center text-sm text-gray-400">Loading…</div>
+        : <MeetingList meetings={meetings} when={when} myId={myId} onOpen={onOpen} emptyText={empty} />}
+    </div>
+  );
 }
 
 // ─── team ────────────────────────────────────────────────────────────────────

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  AtSign, CalendarClock, ChevronDown, CornerDownRight, History, Lock, MoreHorizontal, Paperclip,
+  AtSign, CalendarClock, CalendarDays, ChevronDown, CornerDownRight, History, Lock, MoreHorizontal, Paperclip,
   Pencil, Share2, Trash2, Upload, X,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -84,6 +85,14 @@ function TaskBody({ task, onClose }: { task: LoopTaskDetail; onClose: () => void
               ? <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600"><Lock size={11} /> Private to-do</span>
               : <span>Created by {personName(task.owner)} · {ago(task.createdAt)}</span>}
             {task.access === "VIEW" && <span className="rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">View &amp; comment</span>}
+            {task.meeting && (
+              <Link
+                href={`/dashboard/loop?tab=meetings&meeting=${task.meeting.id}`}
+                className="inline-flex min-w-0 items-center gap-1 rounded bg-[#2C3E7C]/10 px-1.5 py-0.5 font-medium text-[#2C3E7C] hover:bg-[#2C3E7C]/20"
+              >
+                <CalendarDays size={11} className="shrink-0" /> <span className="truncate">From: {task.meeting.title}</span>
+              </Link>
+            )}
           </div>
         </div>
         {task.can.edit && (
