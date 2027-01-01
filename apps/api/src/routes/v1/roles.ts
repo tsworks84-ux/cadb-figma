@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { authenticate, requireRole } from "../../middleware/authenticate.js";
 import {
-  requirePermission, ROLE_ADMIN_MODULES, isFinanceModule, roleHoldsFinanceAccess, FINANCE_LOCK_ERROR,
+  requirePermission, ROLE_ADMIN_MODULES, isSuperAdminGrantedModule, roleHoldsSuperAdminGrantedAccess,
+  SUPER_ADMIN_GRANT_ERROR, STUDENT_CONTACT_MODULE, personGrantsFor,
 } from "../../utils/permissions.js";
 import type { JwtPayload } from "@cadb/types";
 
@@ -44,6 +45,11 @@ const MODULES = [
   // (split out of STU_PROFILE); REVENUE = the Revenue report. Both are financial
   // modules: only a Super Admin changes who holds them (FINANCE_MODULES).
   "STU_FEES", "REVENUE",
+  // Student and parent contact details (phones, emails, address, date of birth,
+  // parent names). Split out of STU_PROFILE for the DPDP Act: nobody holds it until
+  // the Super Admin grants it, to a role here or to a named person. View = reveal
+  // (each reveal is audit-logged); Edit = change them on an existing student.
+  "STU_CONTACT",
 ] as const;
 
 const DEFAULT_PERMISSIONS: Record<string, Record<string, Partial<Record<"canView"|"canCreate"|"canEdit"|"canDelete"|"canApprove"|"canAppraise", boolean>>>> = {
@@ -222,6 +228,13 @@ for (const role of ROLES) {
   DEFAULT_PERMISSIONS[role].REVENUE  = { canView: sa, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAppraise: false };
 }
 
+// Student contact details: Super Admin only, and NOT inherited from STU_PROFILE, so
+// everyone who could read them through the profile loses that the day this ships.
+for (const role of ROLES) {
+  const sa = role === "SUPER_ADMIN";
+  DEFAULT_PERMISSIONS[role][STUDENT_CONTACT_MODULE] = { canView: sa, canCreate: sa, canEdit: sa, canDelete: false, canApprove: false, canAppraise: false };
+}
+
 /**
  * Modules carved out of an older one: when the row is first created it inherits the
  * old module's view/create/edit/delete, because until then the old grant covered it.
@@ -287,7 +300,7 @@ export async function roleRoutes(fastify: FastifyInstance) {
     await backfillMissingModules([user.role]);
     const rows = await prisma.rolePermission.findMany({ where: { role: user.role } });
 
-    const map: Record<string, object> = {};
+    const map: Record<string, Record<string, boolean>> = {};
     for (const row of rows) {
       map[row.module] = {
         canView: row.canView,
@@ -297,6 +310,14 @@ export async function roleRoutes(fastify: FastifyInstance) {
         canApprove: row.canApprove,
         canAppraise: row.canAppraise,
       };
+    }
+    // Grants made to this person (not their role) add to the role's flags.
+    const sub = (request.user as JwtPayload).sub;
+    if (sub) {
+      for (const g of await personGrantsFor(sub)) {
+        const cur = map[g.module] ?? { canView: false, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAppraise: false };
+        map[g.module] = { ...cur, canView: cur.canView || g.canView, canCreate: cur.canCreate || g.canCreate, canEdit: cur.canEdit || g.canEdit };
+      }
     }
 
     return reply.send({ success: true, data: map });
@@ -336,10 +357,11 @@ export async function roleRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ success: false, error: "Role management can only be granted to custom roles", statusCode: 400 });
     }
 
-    // Financial access (pay, bank, fees, revenue, vendor payments) is the Super
-    // Admin's alone to hand out, whatever else the caller may edit in the matrix.
-    if (isFinanceModule(module) && (request.user as JwtPayload).role !== "SUPER_ADMIN") {
-      return reply.status(403).send({ success: false, error: FINANCE_LOCK_ERROR, statusCode: 403 });
+    // Financial access (pay, bank, fees, revenue, vendor payments) and student contact
+    // details are the Super Admin's alone to hand out, whatever else the caller may
+    // edit in the matrix.
+    if (isSuperAdminGrantedModule(module) && (request.user as JwtPayload).role !== "SUPER_ADMIN") {
+      return reply.status(403).send({ success: false, error: SUPER_ADMIN_GRANT_ERROR, statusCode: 403 });
     }
 
     const schema = z.object({
@@ -358,6 +380,22 @@ export async function roleRoutes(fastify: FastifyInstance) {
       create: { role, module, ...parsed.data },
       update: parsed.data,
     });
+
+    // Who can see student contact details is part of the DPDP trail.
+    if (module === STUDENT_CONTACT_MODULE) {
+      await prisma.auditLog.create({
+        data: {
+          employeeId: (request.user as JwtPayload).sub,
+          action:     "STUDENT_CONTACT_ROLE_ACCESS",
+          entity:     "RolePermission",
+          entityId:   data.id,
+          summary:    `Student contact details for role ${role}: view ${parsed.data.canView ? "on" : "off"}, add ${parsed.data.canCreate ? "on" : "off"}, edit ${parsed.data.canEdit ? "on" : "off"}`,
+          newValues:  { role, canView: parsed.data.canView, canCreate: parsed.data.canCreate, canEdit: parsed.data.canEdit },
+          ipAddress:  request.ip,
+          userAgent:  request.headers["user-agent"] ?? null,
+        },
+      });
+    }
 
     return reply.send({ success: true, data });
   });
@@ -444,8 +482,8 @@ export async function roleRoutes(fastify: FastifyInstance) {
 
     // Department access decides WHOSE salary and bank details a role reaches, so for a
     // role holding financial access, changing it is a change to that access.
-    if (departmentIds && (request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsFinanceAccess(name)) {
-      return reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. This role holds financial access, so only the Super Admin can change its departments.`, statusCode: 403 });
+    if (departmentIds && (request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsSuperAdminGrantedAccess(name)) {
+      return reply.status(403).send({ success: false, error: `${SUPER_ADMIN_GRANT_ERROR}. This role holds such access, so only the Super Admin can change its departments.`, statusCode: 403 });
     }
 
     await prisma.$transaction(async (tx) => {
@@ -477,8 +515,8 @@ export async function roleRoutes(fastify: FastifyInstance) {
     }
     const existing = await prisma.customRole.findUnique({ where: { name } });
     if (!existing) return reply.status(404).send({ success: false, error: "Role not found" });
-    if ((request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsFinanceAccess(name)) {
-      return reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. This role holds financial access, so only the Super Admin can delete it.`, statusCode: 403 });
+    if ((request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsSuperAdminGrantedAccess(name)) {
+      return reply.status(403).send({ success: false, error: `${SUPER_ADMIN_GRANT_ERROR}. This role holds such access, so only the Super Admin can delete it.`, statusCode: 403 });
     }
 
     await prisma.$transaction([

@@ -124,6 +124,82 @@ const FEES_FORBIDDEN = {
   statusCode: 403,
 };
 
+// ── STUDENT CONTACT DETAILS (DPDP, module STU_CONTACT) ─────────────────────────
+//
+// Personal data of the student and their parents. It never leaves the API in a list
+// or a profile response. Holders of STU_CONTACT get masked values on the profile and
+// call GET /:id/contact to reveal the real ones; every reveal is written to AuditLog.
+// Changing them on an existing student needs STU_CONTACT edit. Adding a student or
+// importing a sheet needs only STU_PROFILE create: whoever keys in the admission form
+// already holds it on paper, and cannot read it back from CADB afterwards.
+
+const CONTACT_FIELDS = [
+  "email", "phone", "dateOfBirth", "address",
+  "parentName", "parentPhone", "parentEmail", "parentRelation", "parentOccupation", "parentAddress",
+  "motherName", "motherPhone", "motherEmail", "motherOccupation",
+  "communicationContact", "communicationContactName", "communicationContactPhone",
+] as const;
+type ContactField = (typeof CONTACT_FIELDS)[number];
+
+const CONTACT_SELECT = Object.fromEntries(CONTACT_FIELDS.map((f) => [f, true])) as Record<ContactField, true>;
+
+const CONTACT_FORBIDDEN = {
+  success: false,
+  error: "You don't have access to student contact details. Ask the Super Admin for Student Contact Details access.",
+  statusCode: 403,
+};
+
+function contactCan(request: { user?: unknown }, action: PermAction) {
+  return hasPermission(request.user as JwtPayload, "STU_CONTACT", action);
+}
+
+/** Contact fields present in a PATCH body (an empty string still counts: it clears the field). */
+function contactFieldsIn(body: Record<string, unknown>): ContactField[] {
+  return CONTACT_FIELDS.filter((k) => body[k] !== undefined);
+}
+
+const MASK = "••••••";
+
+/** Enough to recognise a number or address on the phone, not enough to use it. */
+function maskValue(field: ContactField, v: unknown): string | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (field === "address" || field === "parentAddress") {
+    return Object.values((v as Record<string, unknown>) ?? {}).some((x) => x) ? MASK : null;
+  }
+  const str = String(v);
+  if (/phone$/i.test(field)) {
+    const digits = str.replace(/\D/g, "");
+    return digits.length > 4 ? `${MASK}${digits.slice(-4)}` : MASK;
+  }
+  if (/email$/i.test(field)) {
+    const [user, domain] = str.split("@");
+    return domain ? `${user.slice(0, 1)}•••@${domain}` : MASK;
+  }
+  if (field === "parentRelation" || field === "communicationContact") return str; // "Father", "BOTH": no personal data
+  return MASK;
+}
+
+function stripContact<T extends Record<string, unknown>>(row: T): Omit<T, ContactField> {
+  const out: Record<string, unknown> = { ...row };
+  for (const k of CONTACT_FIELDS) delete out[k];
+  return out as Omit<T, ContactField>;
+}
+
+function contactAudit(request: any, action: string, student: { id: string; studentCode: string; firstName: string; lastName: string }, extra: { summary?: string; newValues?: object } = {}) {
+  return prisma.auditLog.create({
+    data: {
+      employeeId: (request.user as JwtPayload).sub,
+      action,
+      entity:    "Student",
+      entityId:  student.id,
+      summary:   extra.summary ?? `${student.firstName} ${student.lastName} (${student.studentCode})`,
+      newValues: extra.newValues as any,
+      ipAddress: request.ip,
+      userAgent: request.headers?.["user-agent"] ?? null,
+    },
+  });
+}
+
 export async function studentRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   // Students tab — every action is gated on the matching STU_PROFILE grant
@@ -169,9 +245,11 @@ export async function studentRoutes(fastify: FastifyInstance) {
     if (gradeId)      where.gradeId      = gradeId;
 
     // Each word must match some field, so a full name ("Aarav Kumar Sharma")
-    // finds the student even though no single column holds all of it.
+    // finds the student even though no single column holds all of it. Matching on
+    // email would let anyone probe for an address, so only contact holders get it.
     const words = String(search ?? "").trim().split(/\s+/).filter(Boolean);
     if (words.length) {
+      const byEmail = await contactCan(request, "canView");
       where.AND = [
         ...(where.AND ?? []),
         ...words.map((w) => ({
@@ -180,7 +258,8 @@ export async function studentRoutes(fastify: FastifyInstance) {
             { middleName:  { contains: w, mode: "insensitive" } },
             { lastName:    { contains: w, mode: "insensitive" } },
             { studentCode: { contains: w, mode: "insensitive" } },
-            { email:       { contains: w, mode: "insensitive" } },
+            { admissionNumber: { contains: w, mode: "insensitive" } },
+            ...(byEmail ? [{ email: { contains: w, mode: "insensitive" } }] : []),
           ],
         })),
       ];
@@ -202,15 +281,13 @@ export async function studentRoutes(fastify: FastifyInstance) {
         select: {
           id: true, studentCode: true,
           firstName: true, lastName: true, middleName: true,
-          email: true, phone: true, photoUrl: true, gender: true,
-          parentName: true, parentPhone: true,
+          photoUrl: true, gender: true,
           status: true, isArchived: true, mustChangePassword: true,
           academicYear: true, admissionNumber: true, admissionDate: true,
           createdAt: true,
           studentBatches: { select: { batchId: true, joinedAt: true, batch: { select: { id: true, name: true, academicYear: true } } } },
           school:  { select: { id: true, name: true } },
           grade:   { select: { id: true, name: true } },
-          address: true,
         },
       }),
       prisma.student.count({ where }),
@@ -239,12 +316,8 @@ export async function studentRoutes(fastify: FastifyInstance) {
       select: {
         id: true, studentCode: true,
         firstName: true, lastName: true, middleName: true,
-        email: true, phone: true, photoUrl: true, gender: true,
-        dateOfBirth: true, address: true, rollNumber: true, nationality: true,
-        parentName: true, parentPhone: true, parentEmail: true,
-        parentRelation: true, parentOccupation: true, parentAddress: true,
-        motherName: true, motherPhone: true, motherEmail: true, motherOccupation: true,
-        communicationContact: true, communicationContactName: true, communicationContactPhone: true,
+        photoUrl: true, gender: true, rollNumber: true, nationality: true,
+        ...CONTACT_SELECT,
         admissionNumber: true, admissionDate: true, academicYear: true,
         totalFee: true, paidFee: true, refundAmount: true, discountType: true, discountAmount: true,
         paymentDate: true, paymentMode: true, receiptNumber: true, paymentNote: true,
@@ -277,12 +350,44 @@ export async function studentRoutes(fastify: FastifyInstance) {
       },
     });
     if (!student) return reply.status(404).send({ success: false, error: "Student not found" });
+
+    // Contact details never ride along; holders get a masked preview and reveal on demand.
+    const [viewContact, editContact] = await Promise.all([contactCan(request, "canView"), contactCan(request, "canEdit")]);
+    const contactMasked = viewContact
+      ? Object.fromEntries(CONTACT_FIELDS.map((f) => [f, maskValue(f, (student as any)[f])]))
+      : undefined;
+    const base: Record<string, unknown> = {
+      ...stripContact(student as any),
+      contactAccess: { view: viewContact, edit: viewContact && editContact },
+      ...(contactMasked ? { contactMasked } : {}),
+    };
+
     if (!(await canFees(request, "canView"))) {
-      const redacted: Record<string, unknown> = { ...student, course: student.course && { id: student.course.id, name: student.course.name } };
+      const redacted: Record<string, unknown> = { ...base, course: student.course && { id: student.course.id, name: student.course.name } };
       for (const k of [...FEE_FIELDS, ...FEE_RELATIONS]) delete redacted[k];
       return reply.send({ success: true, data: { ...redacted, feesHidden: true } });
     }
-    return reply.send({ success: true, data: student });
+    return reply.send({ success: true, data: base });
+  });
+
+  // ── REVEAL CONTACT DETAILS ─────────────────────────────────────────────────
+  // The only way contact details leave the API for staff. Each call is logged:
+  // who, which student, when, from where.
+
+  fastify.get("/:id/contact", async (request, reply) => {
+    if (!(await contactCan(request, "canView"))) return reply.status(403).send(CONTACT_FORBIDDEN);
+    const { id } = request.params as any;
+    const student = await prisma.student.findUnique({
+      where: { id },
+      select: { id: true, studentCode: true, firstName: true, lastName: true, ...CONTACT_SELECT },
+    });
+    if (!student) return reply.status(404).send({ success: false, error: "Student not found" });
+
+    await contactAudit(request, "STUDENT_CONTACT_VIEWED", student, {
+      summary: `Viewed contact details of ${student.firstName} ${student.lastName} (${student.studentCode})`,
+    });
+    const data = Object.fromEntries(CONTACT_FIELDS.map((f) => [f, (student as any)[f] ?? null]));
+    return reply.send({ success: true, data });
   });
 
   // ── CREATE ─────────────────────────────────────────────────────────────────
@@ -328,8 +433,8 @@ export async function studentRoutes(fastify: FastifyInstance) {
       },
       select: {
         id: true, studentCode: true, admissionNumber: true,
-        firstName: true, middleName: true, lastName: true, email: true,
-        phone: true, status: true, createdAt: true,
+        firstName: true, middleName: true, lastName: true,
+        status: true, createdAt: true,
         studentBatches: { select: { batchId: true, batch: { select: { id: true, name: true, academicYear: true } } } },
         grade:   { select: { id: true, name: true } },
         course:  { select: { id: true, name: true, fee: true } },
@@ -542,6 +647,10 @@ export async function studentRoutes(fastify: FastifyInstance) {
     if (feeFieldsIn(parsed.data as any).length && !(await canFees(request, "canEdit"))) {
       return reply.status(403).send(FEES_FORBIDDEN);
     }
+    const contactChanged = contactFieldsIn(parsed.data as any);
+    if (contactChanged.length && !(await contactCan(request, "canEdit"))) {
+      return reply.status(403).send(CONTACT_FORBIDDEN);
+    }
 
     const { dateOfBirth, admissionDate, email, batchId: _batchId, ...rest } = parsed.data as any;
 
@@ -564,11 +673,18 @@ export async function studentRoutes(fastify: FastifyInstance) {
         ...(admissionDate ? { admissionDate: new Date(admissionDate) } : {}),
       },
       select: {
-        id: true, studentCode: true, firstName: true, middleName: true, lastName: true, email: true,
-        phone: true, status: true, isArchived: true, createdAt: true,
+        id: true, studentCode: true, firstName: true, middleName: true, lastName: true,
+        status: true, isArchived: true, createdAt: true,
         studentBatches: { select: { batchId: true, batch: { select: { id: true, name: true, academicYear: true } } } },
       },
     });
+    if (contactChanged.length) {
+      // Field names only: the log must not become a second copy of the data.
+      await contactAudit(request, "STUDENT_CONTACT_UPDATED", student, {
+        summary: `Changed ${contactChanged.join(", ")} of ${student.firstName} ${student.lastName} (${student.studentCode})`,
+        newValues: { fields: contactChanged },
+      });
+    }
     return reply.send({ success: true, data: student });
   });
 
@@ -579,7 +695,10 @@ export async function studentRoutes(fastify: FastifyInstance) {
     const student = await prisma.student.findUnique({ where: { id }, select: { isArchived: true } });
     if (!student) return reply.status(404).send({ success: false, error: "Student not found" });
 
-    const updated = await prisma.student.update({ where: { id }, data: { isArchived: !student.isArchived } });
+    const updated = await prisma.student.update({
+      where: { id }, data: { isArchived: !student.isArchived },
+      select: { id: true, isArchived: true },
+    });
     return reply.send({ success: true, data: updated });
   });
 

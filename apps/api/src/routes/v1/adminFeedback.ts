@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { prisma } from "@cadb/db";
-import { authenticate } from "../../middleware/authenticate.js";
+import { authenticate, requireRole } from "../../middleware/authenticate.js";
 import { uploadFile } from "../../utils/s3.js";
 import { randomUUID } from "crypto";
 import type { JwtPayload } from "@cadb/types";
@@ -16,7 +16,7 @@ const FEEDBACK_LIST_SELECT = {
   student: {
     select: {
       id: true, studentCode: true,
-      firstName: true, middleName: true, lastName: true, photoUrl: true, email: true,
+      firstName: true, middleName: true, lastName: true, photoUrl: true,
       studentBatches: {
         select: { batch: { select: { name: true, academicYear: true } } },
         take: 1,
@@ -29,6 +29,11 @@ const FEEDBACK_LIST_SELECT = {
 
 export async function adminFeedbackRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
+  // The Student Feedback inbox is the Super Admin's (the sidebar shows it to no one
+  // else). It used to check only for a valid token, so any staff login, and any
+  // student, could read every thread and reply as "Admin". Student contact details
+  // stay out of these responses; they are revealed, and logged, on the student page.
+  fastify.addHook("preHandler", requireRole("SUPER_ADMIN"));
 
   // ── Upload attachment for reply ────────────────────────────────────────────
   fastify.post("/upload", async (request, reply) => {
@@ -120,7 +125,7 @@ export async function adminFeedbackRoutes(fastify: FastifyInstance) {
         student: {
           select: {
             id: true, studentCode: true,
-            firstName: true, middleName: true, lastName: true, photoUrl: true, email: true, phone: true,
+            firstName: true, middleName: true, lastName: true, photoUrl: true,
             studentBatches: {
               select: { batch: { select: { name: true, academicYear: true } } },
             },

@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import {
-  Plus, Search, Phone, Globe, MoreVertical,
+  Plus, Search, MoreVertical,
   Archive, ArchiveRestore, Trash2, KeyRound,
   X, GraduationCap, School, Calendar, Layers,
   Upload,
@@ -101,12 +101,6 @@ function StudentRow({ student, canEdit, canDelete, onArchive, onDelete, onResetP
               pwd pending
             </span>
           )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 mt-0.5 text-xs text-gray-500">
-          {student.phone && <span className="flex items-center gap-1"><Phone className="h-3 w-3" />{student.phone}</span>}
-          {student.parentPhone && <span className="flex items-center gap-1"><Phone className="h-3 w-3 text-gray-400" />{student.parentPhone}</span>}
-          {(student.address as any)?.country && <span className="flex items-center gap-1"><Globe className="h-3 w-3" />{(student.address as any).country}</span>}
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 mt-0.5 text-xs text-gray-400">
@@ -430,7 +424,7 @@ function StudentsPage() {
               <Search className="h-4 w-4 text-gray-400 shrink-0" />
               <input
                 type="text"
-                placeholder="Search by name, roll number, email, school, or batch"
+                placeholder="Search by name, student code or admission number"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="flex-1 bg-transparent text-sm text-gray-700 placeholder:text-gray-400 focus:outline-none min-w-0 font-semibold"

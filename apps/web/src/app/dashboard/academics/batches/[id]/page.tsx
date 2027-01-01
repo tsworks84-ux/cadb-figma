@@ -63,13 +63,12 @@ function FSelect({ className = "", children, ...props }: React.SelectHTMLAttribu
 // ── CSV export ────────────────────────────────────────────────────────────────
 
 function exportCSV(students: any[], batchName: string) {
-  const headers = ["#", "Student Code", "Name", "Email", "Phone", "Status", "School", "Grade", "Admission No", "Academic Year"];
+  // No contact details: they are personal data under the DPDP Act and the list API no longer sends them.
+  const headers = ["#", "Student Code", "Name", "Status", "School", "Grade", "Admission No", "Academic Year"];
   const rows = students.map((s: any, i: number) => [
     i + 1,
     s.studentCode,
     fullName(s),
-    s.email,
-    s.phone ?? "",
     STATUS_LABEL[s.status] ?? s.status,
     s.school?.name ?? "",
     s.grade?.name ?? "",
@@ -475,7 +474,7 @@ export default function BatchDetailPage() {
                   <tr>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider w-10">#</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Student</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider hidden md:table-cell">Phone</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider hidden md:table-cell">Year</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider hidden lg:table-cell">School / Grade</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
                     {canEdit && <th className="px-4 py-3 w-24 print:hidden" />}
@@ -501,7 +500,7 @@ export default function BatchDetailPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{s.phone ?? "—"}</td>
+                      <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{s.academicYear ?? "—"}</td>
                       <td className="px-4 py-3 hidden lg:table-cell">
                         <div className="space-y-0.5">
                           {s.school && <p className="text-xs text-gray-600">{s.school.name}</p>}
@@ -565,7 +564,7 @@ export default function BatchDetailPage() {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="font-medium text-gray-900 text-sm">{fullName(s)}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">{s.studentCode} · {s.phone ?? "—"}</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{s.studentCode}{s.admissionNumber ? ` · ${s.admissionNumber}` : ""}</p>
                         </div>
                         <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium shrink-0 ${STATUS_BADGE[s.status] ?? "bg-gray-100 text-gray-600"}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[s.status] ?? "bg-gray-400"}`} />

@@ -34,7 +34,7 @@ const ALL_MODULES = [
   "MIS_EMP_DIRECTORY", "MIS_SALARY_STRUCT", "MIS_SALARY_DISB", "MIS_LEAVE_RECORDS", "MIS_HOLIDAYS", "MIS_CLAIMS",
   "ACA_OVERVIEW", "ACA_BATCH", "ACA_SUBJECT", "ACA_SETTINGS",
   "STU_PROFILE", "STU_ADMISSION", "STU_ATTENDANCE", "STU_ASSIGNMENT", "STU_ASSESSMENT", "STU_TIMETABLE",
-  "STU_FEES", "REVENUE",
+  "STU_FEES", "REVENUE", "STU_CONTACT",
   ...ADMIN_MODULES,
 ] as const;
 
@@ -48,6 +48,13 @@ export const FINANCE_MODULES: readonly string[] = [
   "STU_FEES", "REVENUE",
   "VENDORS", "VENDOR_PAYMENTS",
 ];
+
+/**
+ * Student and parent contact details (DPDP). Like the financial modules, only a
+ * Super Admin can change who holds it (mirrors SUPER_ADMIN_GRANTED_MODULES in the API).
+ */
+export const STUDENT_CONTACT_MODULE = "STU_CONTACT";
+export const SUPER_ADMIN_GRANTED_MODULES: readonly string[] = [...FINANCE_MODULES, STUDENT_CONTACT_MODULE];
 
 const DENY_ALL: PermMap = Object.fromEntries(
   ALL_MODULES.map((m) => [m, { canView: false, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAppraise: false }])

@@ -8,7 +8,7 @@ import type { JwtPayload } from "@cadb/types";
 import { randomUUID } from "crypto";
 import { uploadFile } from "../../utils/s3.js";
 import { computeAccrued, computeCarryForward, lopDaysInMonth, roundDays, IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
-import { hasAnyPermission, ACADEMICS_MODULES, roleHoldsFinanceAccess, FINANCE_LOCK_ERROR } from "../../utils/permissions.js";
+import { hasAnyPermission, ACADEMICS_MODULES, roleHoldsSuperAdminGrantedAccess, SUPER_ADMIN_GRANT_ERROR } from "../../utils/permissions.js";
 import { canReachEmployee, assertEmployeeRecord } from "../../utils/employeeAccess.js";
 import { WORKING_STATUSES, ARCHIVED_STATUSES } from "../../utils/staffStatus.js";
 import { createWriteStream, mkdirSync } from "fs";
@@ -140,8 +140,8 @@ async function assertCanAccess(
 async function mayPromoteToHead(actor: JwtPayload, employeeId: string, reply: FastifyReply): Promise<boolean> {
   if (actor.role === "SUPER_ADMIN") return true;
   const emp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { role: true } });
-  if (emp?.role !== "EMPLOYEE" || !(await roleHoldsFinanceAccess("DEPT_HEAD"))) return true;
-  reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. Department Heads hold financial access, so only the Super Admin can make this employee a head.`, statusCode: 403 });
+  if (emp?.role !== "EMPLOYEE" || !(await roleHoldsSuperAdminGrantedAccess("DEPT_HEAD"))) return true;
+  reply.status(403).send({ success: false, error: `${SUPER_ADMIN_GRANT_ERROR}. Department Heads hold such access, so only the Super Admin can make this employee a head.`, statusCode: 403 });
   return false;
 }
 
@@ -601,8 +601,8 @@ export async function employeeRoutes(fastify: FastifyInstance) {
     }
     // Putting someone straight into a role that holds financial access (HR Admin,
     // an Accounts custom role, …) hands them that access, which only a Super Admin may do.
-    if ((request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsFinanceAccess(d.role)) {
-      return reply.status(403).send({ success: false, error: `${FINANCE_LOCK_ERROR}. The ${d.role} role holds financial access, so only the Super Admin can create an employee with it.`, statusCode: 403 });
+    if ((request.user as JwtPayload).role !== "SUPER_ADMIN" && await roleHoldsSuperAdminGrantedAccess(d.role)) {
+      return reply.status(403).send({ success: false, error: `${SUPER_ADMIN_GRANT_ERROR}. The ${d.role} role holds such access, so only the Super Admin can create an employee with it.`, statusCode: 403 });
     }
     const joiningDateObj = new Date(d.joiningDate);
     const password = d.initialPassword ?? `Centum@${new Date().getFullYear()}`;

@@ -236,7 +236,6 @@ function FeedbackPanel({ id, onClose }: { id: string; onClose: () => void }) {
                   </p>
                   <p className="text-xs text-gray-400">
                     {fb.student.studentBatches[0]?.batch.academicYear} · {fb.student.studentBatches[0]?.batch.name}
-                    {fb.student.email && ` · ${fb.student.email}`}
                   </p>
                 </div>
                 <p className="text-[10px] text-gray-400 shrink-0">{fmtFull(fb.createdAt)}</p>

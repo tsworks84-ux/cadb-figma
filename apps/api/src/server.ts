@@ -46,6 +46,7 @@ import { assignmentRoutes } from "./routes/v1/assignments.js";
 import { assessmentRoutes } from "./routes/v1/assessments.js";
 import { academicReportsRoutes } from "./routes/v1/academicReports.js";
 import { adminFeedbackRoutes } from "./routes/v1/adminFeedback.js";
+import { studentContactAccessRoutes } from "./routes/v1/studentContactAccess.js";
 import { revenueRoutes } from "./routes/v1/revenue.js";
 import { notificationSettingRoutes } from "./routes/v1/notificationSettings.js";
 import { notificationRoutes } from "./routes/v1/notifications.js";
@@ -159,6 +160,7 @@ await server.register(assignmentRoutes,         { prefix: "/api/v1/academics/ass
 await server.register(assessmentRoutes,         { prefix: "/api/v1/academics/assessments" });
 await server.register(academicReportsRoutes,    { prefix: "/api/v1/academics/reports" });
 await server.register(adminFeedbackRoutes,      { prefix: "/api/v1/feedback" });
+await server.register(studentContactAccessRoutes, { prefix: "/api/v1/student-contact-access" });
 await server.register(revenueRoutes,            { prefix: "/api/v1/revenue" });
 await server.register(notificationSettingRoutes, { prefix: "/api/v1/notification-settings" });
 await server.register(notificationRoutes,        { prefix: "/api/v1/notifications" });

@@ -6,7 +6,8 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Check, X, RotateCcw, ChevronDown, Users, Play, CalendarDays, ToggleLeft, ToggleRight, Lock } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
-import { usePermissionsState, FINANCE_MODULES, type ModulePerms } from "@/hooks/usePermissions";
+import { usePermissionsState, FINANCE_MODULES, SUPER_ADMIN_GRANTED_MODULES, type ModulePerms } from "@/hooks/usePermissions";
+import { StudentContactAccessTab } from "./StudentContactAccessTab";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 function Input({ className = "", ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
@@ -32,6 +33,8 @@ type ModuleRow = {
    * built-in roles) and left out of every bulk "select all" — each box is ticked alone.
    */
   roleAdmin?: boolean;
+  /** Granted one box at a time: left out of every bulk "select all". */
+  grantOnly?: boolean;
   /** Explains what the columns mean when a module reads them differently. */
   hint?: string;
 };
@@ -71,6 +74,7 @@ const MODULE_ROWS: ModuleRow[] = [
   { key: "STU_PROFILE",       label: "Students",                 indent: true, hint: "Profile, admission details and records. Fees are a separate row." },
   { key: "STU_FEES",          label: "Student Fees",             indent: true, hint: "View = fee, discount, payments, refunds and instalments, plus revenue on the Overview. Create = record payments and refunds. Edit = change fee, discount, instalments. Delete = remove a payment or refund." },
   { key: "REVENUE",           label: "Revenue Report",           indent: true, hint: "View = the Revenue page." },
+  { key: "STU_CONTACT",       label: "Student Contact Details",  indent: true, grantOnly: true, hint: "Student and parent phones, emails, address, date of birth and parent names. View = reveal them on a student's profile (every reveal is logged). Edit = change them. Create and Delete are not used: anyone who can add students can key them in, but not read them back. You can also grant this to named people under Student Contact Access. Skipped by Select all." },
   { key: "STU_ADMISSION",     label: "Admission",                indent: true },
   { key: "STU_ATTENDANCE",    label: "Attendance",               indent: true },
   { key: "STU_ASSIGNMENT",    label: "Assignments",              indent: true },
@@ -89,7 +93,8 @@ const MODULE_ROWS: ModuleRow[] = [
 
 /** Rows the bulk toggles (master / column / select-all) act on. Role-management rows are
  *  left out so "select all" can never quietly hand out control of the matrix. */
-const BULK_ROWS = MODULE_ROWS.filter((r) => !r.isHeader && !r.roleAdmin);
+// Role management and student contact details are ticked one box at a time, never by "Select all".
+const BULK_ROWS = MODULE_ROWS.filter((r) => !r.isHeader && !r.roleAdmin && !r.grantOnly);
 const ROLE_META: Record<string, { label: string; color: string; description: string }> = {
   SUPER_ADMIN: { label: "Super Admin",   color: "bg-red-100 text-red-700",    description: "Full system access. Cannot be restricted." },
   HR_ADMIN:    { label: "HR Admin",      color: "bg-purple-100 text-purple-700", description: "Manages employees, leaves, claims, and policies." },
@@ -415,7 +420,7 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
   const [bulkPending, setBulkPending] = useState(false);
   // Financial rows (pay, bank, fees, revenue, vendors) are the Super Admin's alone: the
   // API refuses anyone else, so for them they are read-only and skipped by bulk toggles.
-  const financeLocked = (module: string) => !isSA && FINANCE_MODULES.includes(module);
+  const financeLocked = (module: string) => !isSA && SUPER_ADMIN_GRANTED_MODULES.includes(module);
   const bulkRows = BULK_ROWS.filter((r) => !financeLocked(r.key));
 
   const { data: permissions, isLoading } = useQuery({
@@ -683,10 +688,13 @@ function RolesTab({ isSA, canEdit }: { isSA: boolean; canEdit: boolean }) {
                                 {row.roleAdmin && editable && (
                                   <p className="mt-0.5 max-w-xs text-xs font-normal text-amber-600">Can grant itself anything. Skipped by Select all.</p>
                                 )}
-                                {FINANCE_MODULES.includes(row.key) && !isLocked && (
+                                {SUPER_ADMIN_GRANTED_MODULES.includes(row.key) && !isLocked && (
                                   <p className={`mt-0.5 flex max-w-xs items-center gap-1 text-xs font-normal ${isSA ? "text-amber-600" : "text-gray-400"}`}>
                                     <Lock className="h-3 w-3 shrink-0" />
-                                    {isSA ? "Financial data: only you can change this." : "Financial data: only the Super Admin can change this."}
+                                    {(() => {
+                                      const what = FINANCE_MODULES.includes(row.key) ? "Financial data" : "Personal data";
+                                      return isSA ? `${what}: only you can change this.` : `${what}: only the Super Admin can change this.`;
+                                    })()}
                                   </p>
                                 )}
                               </td>
@@ -1828,6 +1836,7 @@ const TABS = [
   { id: "custom-roles",   label: "Custom Roles",        module: "ADM_CUSTOM_ROLES" },
   { id: "roles",          label: "Roles & Permissions", module: "ADM_ROLES" },
   { id: "notifications",  label: "Notifications",       superAdminOnly: true },
+  { id: "student-contact", label: "Student Contact Access", superAdminOnly: true },
 ] as const;
 
 type Tab = typeof TABS[number]["id"];
@@ -1902,6 +1911,7 @@ export default function AdminPage() {
       {activeTab === "custom-roles"   && <CustomRolesTab perms={permsFor("ADM_CUSTOM_ROLES")} myRole={user?.role} />}
       {activeTab === "roles"          && <RolesTab isSA={isSA} canEdit={permsFor("ADM_ROLES").canEdit} />}
       {activeTab === "notifications"  && <NotificationsTab />}
+      {activeTab === "student-contact" && <StudentContactAccessTab />}
     </div>
   );
 }

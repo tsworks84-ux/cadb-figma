@@ -32,7 +32,8 @@ export async function hasPermission(
   const perm = await prisma.rolePermission.findUnique({
     where: { role_module: { role: user.role, module } },
   });
-  return perm?.[action] ?? false;
+  if (perm?.[action]) return true;
+  return hasPersonGrant(user, [module], action);
 }
 
 /** Whether the user has `action` on ANY of the given modules. */
@@ -45,7 +46,39 @@ export async function hasAnyPermission(
   const perms = await prisma.rolePermission.findMany({
     where: { role: user.role, module: { in: modules } },
   });
-  return perms.some((p) => p[action]);
+  if (perms.some((p) => p[action])) return true;
+  return hasPersonGrant(user, modules, action);
+}
+
+// ─── PER-PERSON GRANTS ──────────────────────────────────────────────────────
+
+/**
+ * Modules the Super Admin can also hand to one named employee, on top of the
+ * role matrix (EmployeePermissionGrant). A person grant only ever adds access.
+ * Only view / create / edit can be granted this way.
+ */
+export const PERSON_GRANT_MODULES = ["STU_CONTACT"] as const;
+const PERSON_GRANT_ACTIONS = ["canView", "canCreate", "canEdit"] as const;
+
+export function isPersonGrantModule(module: string): boolean {
+  return (PERSON_GRANT_MODULES as readonly string[]).includes(module);
+}
+
+async function hasPersonGrant(user: JwtPayload, modules: string[], action: PermAction): Promise<boolean> {
+  if (!user.sub || !(PERSON_GRANT_ACTIONS as readonly string[]).includes(action)) return false;
+  const eligible = modules.filter(isPersonGrantModule);
+  if (!eligible.length) return false;
+  const grants = await prisma.employeePermissionGrant.findMany({
+    where: { employeeId: user.sub, module: { in: eligible } },
+  });
+  return grants.some((g) => g[action as (typeof PERSON_GRANT_ACTIONS)[number]]);
+}
+
+/** The person grants a user holds, keyed by module, for /roles/my-permissions. */
+export async function personGrantsFor(employeeId: string) {
+  return prisma.employeePermissionGrant.findMany({
+    where: { employeeId, module: { in: [...PERSON_GRANT_MODULES] } },
+  });
 }
 
 /**
@@ -136,6 +169,38 @@ export async function roleHoldsFinanceAccess(role: string): Promise<boolean> {
 
 /** 403 body for a non–Super Admin touching financial access. */
 export const FINANCE_LOCK_ERROR = "Only the Super Admin can change access to financial data";
+
+// ─── STUDENT CONTACT DETAILS (DPDP) ─────────────────────────────────────────
+
+/**
+ * Personal data of students and their parents: phone numbers, email addresses,
+ * home address, date of birth, parent names and occupations. Nobody holds it
+ * unless the Super Admin grants it, to a role in the matrix or to a named
+ * person (PERSON_GRANT_MODULES). Like the financial modules, no one else can
+ * change who holds it, directly or through the side doors (creating someone into
+ * a role that holds it, re-scoping or deleting such a role).
+ */
+export const STUDENT_CONTACT_MODULE = "STU_CONTACT";
+
+/** Modules whose holders only a Super Admin may change. */
+export const SUPER_ADMIN_GRANTED_MODULES = [...FINANCE_MODULES, STUDENT_CONTACT_MODULE] as const;
+
+export function isSuperAdminGrantedModule(module: string): boolean {
+  return (SUPER_ADMIN_GRANTED_MODULES as readonly string[]).includes(module);
+}
+
+/** Does any box on a Super-Admin-granted module stand ticked for `role`? */
+export async function roleHoldsSuperAdminGrantedAccess(role: string): Promise<boolean> {
+  if (await roleHoldsFinanceAccess(role)) return true;
+  const row = await prisma.rolePermission.findUnique({
+    where: { role_module: { role, module: STUDENT_CONTACT_MODULE } },
+  });
+  return !!row && (row.canView || row.canCreate || row.canEdit);
+}
+
+/** 403 body for a non–Super Admin touching financial or student-contact access. */
+export const SUPER_ADMIN_GRANT_ERROR =
+  "Only the Super Admin can change access to financial data or student contact details";
 
 // ─── ACADEMICS MODULE GATING ────────────────────────────────────────────────
 

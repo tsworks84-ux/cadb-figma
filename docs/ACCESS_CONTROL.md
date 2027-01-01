@@ -11,6 +11,11 @@ by more than one.
 The API is the enforcement point. The web UI hides what you cannot use, but every rule must also be
 checked server-side.
 
+**Tokens.** `authenticate` (`apps/api/src/middleware/authenticate.ts`) accepts only a staff **access**
+token (one carrying `role`). Staff refresh tokens (`{ sub }` only) and student tokens
+(`userType: "STUDENT"`) are signed with the same key but get 401 on every staff route; students use
+`/api/v1/student/*`, which checks for its own token shape.
+
 ---
 
 ## 1. Roles
@@ -44,6 +49,7 @@ permissions are read — so a new module needs its defaults written there.
 | MIS reports | `MIS_EMP_DIRECTORY`, `MIS_SALARY_STRUCT`, `MIS_SALARY_DISB`, `MIS_LEAVE_RECORDS`, `MIS_HOLIDAYS`, `MIS_CLAIMS` | One card each; the matrix is the **only** control (no role bypass) |
 | Academics | `ACA_OVERVIEW`, `ACA_BATCH`, `ACA_SUBJECT`, `ACA_SETTINGS`, `STU_PROFILE`, `STU_ADMISSION`, `STU_ATTENDANCE`, `STU_ASSIGNMENT`, `STU_ASSESSMENT`, `STU_TIMETABLE` | Every role except Super Admin — **HR included** — goes through the matrix |
 | Student fees & revenue | `STU_FEES`, `REVENUE` | `STU_FEES`: a student's fee, discount, payments, refunds and instalments (`/students/:id/payment-logs\|refunds\|instalments` are gated on it instead of `STU_PROFILE`; `GET /students/:id` drops fee fields and returns `feesHidden: true` without View; create/update/import refuse fee values without Create/Edit), plus rupee figures on the Academics Overview. Split out of `STU_PROFILE`: on first backfill each role's row copies its `STU_PROFILE` view/create/edit/delete. `REVENUE`: the Revenue page (`/api/v1/revenue/*`); Super Admin only by default (HR could reach the API before, though the page was only linked for Super Admin) |
+| Student contact details | `STU_CONTACT` | Personal data under the DPDP Act: student `email`, `phone`, `dateOfBirth`, `address`, and every parent / mother / communication-contact field (`CONTACT_FIELDS` in `routes/v1/students.ts`). **No list, export or profile response carries them.** `GET /students/:id` returns `contactAccess: { view, edit }`, plus `contactMasked` (last 4 digits of phones, first letter + domain of emails, `••••••` otherwise) for holders. View = `GET /students/:id/contact` (the real values; each call writes a `STUDENT_CONTACT_VIEWED` audit row). Edit = send any contact field in `PATCH /students/:id` (`STUDENT_CONTACT_UPDATED` row with the field names only). Creating a student or importing a sheet needs only `STU_PROFILE` Create: contact values can be keyed in but not read back. Search matches email only for View holders. Nobody holds it by default and it was **not** inherited from `STU_PROFILE`. Granted by the Super Admin only, to roles (matrix) or to named people (`EmployeePermissionGrant`, Administration → Student Contact Access, which also shows the access log) |
 | Administration | `ADM_DEPARTMENTS`, `ADM_DESIGNATIONS`, `ADM_LEAVE_POLICIES`, `ADM_WORK_LOCATIONS`, `ADM_CLAIM_TYPES` | One per tab, so a single tab can be delegated |
 | Role management | `ADM_CUSTOM_ROLES`, `ADM_ROLES` | Custom Roles tab (Create / Edit / Delete a role) and Roles & Permissions (View / Edit the matrix). **Custom roles only** — the API refuses them for HR / Dept Head / Employee, and the matrix's bulk "select all" toggles skip both rows. A holder of `ADM_ROLES` → Edit can grant their own role anything, so treat it as near-Super-Admin. What stays out of reach: the Super Admin row, giving or removing the `SUPER_ADMIN` role (profile edit and New Employee both require a Super Admin), Reset to Defaults, and deleting the role you hold |
 | Exams | `EXAMS` | View = exam board, all exams, settings read-only; Edit = set up exams and reassign (Executive level). Controller powers and editing exam settings are never granted by the matrix. Subject heads and exam types/timings are editable by Super Admin, exam-team Controllers, and anyone named Controller on any exam; the exam team itself is Super Admin only. Per-person read-only access = Exam team role `VIEWER` |
@@ -63,6 +69,18 @@ a non–Super Admin, even one holding `ADM_ROLES` / `ADM_CUSTOM_ROLES`, gets 403
 "Holds" = any of View / Create / Edit / Delete / Approve ticked (`roleHoldsFinanceAccess`); Appraise is
 not read by any route so it doesn't count, and `EMPLOYEE`'s own-record `EMP_SALARY/BANK/PAYOUT` rows are
 self-service. Employees always see their own salary and bank details and students their own fees.
+
+`STU_CONTACT` is under the same lock (`SUPER_ADMIN_GRANTED_MODULES`, `roleHoldsSuperAdminGrantedAccess`,
+error `SUPER_ADMIN_GRANT_ERROR`), and it is left out of "select all" even for the Super Admin. Every change
+to a role's `STU_CONTACT` row or to a person grant is audit-logged (`STUDENT_CONTACT_ROLE_ACCESS`,
+`STUDENT_CONTACT_GRANT`).
+
+### Per-person grants
+`EmployeePermissionGrant` (employee × module, View / Create / Edit) adds to what the person's role allows;
+it never narrows it. `hasPermission` / `hasAnyPermission` read it only for `PERSON_GRANT_MODULES`
+(today `STU_CONTACT`), and `/roles/my-permissions` merges it in so the web sees one map. Managed at
+`/api/v1/student-contact-access` (Super Admin only). Student Feedback (`/api/v1/feedback`) is also Super
+Admin only.
 
 **Helpers** (`apps/api/src/utils/permissions.ts`): `hasPermission(user, module, action)`,
 `hasAnyPermission`, `requirePermission(module, action)` (route preHandler), `isCustomRole(role)`,

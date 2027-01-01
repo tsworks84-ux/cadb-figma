@@ -503,6 +503,7 @@ model Employee {
   attendancePunches      AttendancePunch[]          @relation("AttendancePunchEmployee")
   attendancePunchesAdded AttendancePunch[]          @relation("AttendancePunchCreatedBy")
   attendanceFailures     AttendanceFailure[]
+  permissionGrants       EmployeePermissionGrant[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -963,6 +964,27 @@ model RolePermission {
 
   @@unique([role, module])
   @@index([role])
+}
+
+/// A module granted to one named person rather than to a whole role. It adds to
+/// (never narrows) what the person's role row allows. Only modules listed in
+/// PERSON_GRANT_MODULES (apps/api/src/utils/permissions.ts) are read from here:
+/// today that is STU_CONTACT, which only the Super Admin hands out.
+model EmployeePermissionGrant {
+  id          String   @id @default(cuid())
+  employeeId  String
+  module      String
+  canView     Boolean  @default(false)
+  canCreate   Boolean  @default(false)
+  canEdit     Boolean  @default(false)
+  grantedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, module])
+  @@index([module])
 }
 
 // ─── HOLIDAYS ────────────────────────────────────────────────────────────────

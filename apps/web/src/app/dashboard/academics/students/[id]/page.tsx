@@ -16,7 +16,7 @@ import {
   BookOpen, Calendar, CreditCard, Building2, MapPin, Hash,
   ChevronDown, ChevronUp, CheckCircle2, Clock, AlertCircle, Plus,
   Users2, Banknote, Trash2, IndianRupee, Info, AlertTriangle, Pin, Loader2, Pencil, Paperclip,
-  Undo2, Lock,
+  Undo2, Lock, Eye, EyeOff,
 } from "lucide-react";
 import { formatDate, fullName } from "@/lib/utils";
 import { FileLink } from "@/lib/files";
@@ -210,18 +210,81 @@ const TABS = [
   { id: "login",        label: "Login Credentials", icon: KeyRound       },
 ];
 
+// ── Student contact details (DPDP) ────────────────────────────────────────────
+//
+// The profile API never sends contact details. People the Super Admin has allowed
+// (module STU_CONTACT) get masked values and a Show button; Show calls
+// GET /:id/contact, which the API logs. The revealed values live only in page state.
+
+const CONTACT_KEYS = [
+  "email", "phone", "dateOfBirth", "address",
+  "parentName", "parentPhone", "parentEmail", "parentRelation", "parentOccupation", "parentAddress",
+  "motherName", "motherPhone", "motherEmail", "motherOccupation",
+  "communicationContact", "communicationContactName", "communicationContactPhone",
+] as const;
+type ContactKey = (typeof CONTACT_KEYS)[number];
+
+type ContactCtx = {
+  access: { view: boolean; edit: boolean };
+  masked: Partial<Record<ContactKey, string | null>>;
+  revealed: Record<string, any> | null;
+  reveal: () => Promise<Record<string, any> | null>;
+  revealing: boolean;
+  /** Keep the revealed copy in step after a save, without another (logged) reveal. */
+  merge: (patch: Record<string, any>) => void;
+};
+
+/** The value to show for a contact field: real if revealed, else masked, else "Hidden". */
+function contactShown(ctx: ContactCtx, key: ContactKey): string {
+  if (ctx.revealed) {
+    const v = ctx.revealed[key];
+    if (key === "dateOfBirth") return v ? formatDate(v) : "";
+    return v == null ? "" : String(v);
+  }
+  if (!ctx.access.view) return "Hidden";
+  return ctx.masked[key] ?? "";
+}
+
+function ContactRevealButton({ ctx }: { ctx: ContactCtx }) {
+  if (!ctx.access.view || ctx.revealed) return null;
+  return (
+    <button
+      onClick={() => { void ctx.reveal(); }}
+      disabled={ctx.revealing}
+      title="Each reveal is recorded in the access log"
+      className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg border border-gray-200 hover:border-indigo-200 transition-colors disabled:opacity-50">
+      {ctx.revealing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />} Show
+    </button>
+  );
+}
+
+function ContactRestricted() {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-xs text-gray-500">
+      <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+      <span>Contact details are restricted under the DPDP Act. Only people the Super Admin has allowed can see them.</span>
+    </div>
+  );
+}
+
 // ── Profile Tab ───────────────────────────────────────────────────────────────
 
-function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: boolean; onRefetch: () => void }) {
+const emptyAddress = { line1: "", city: "", state: "", pincode: "", country: "" };
+
+function ProfileTab({ student, canEdit, contact, onRefetch }: { student: any; canEdit: boolean; contact: ContactCtx; onRefetch: () => void }) {
   const qc = useQueryClient();
   const [editingPersonal, setEditingPersonal] = useState(false);
   const [editingParents,  setEditingParents]  = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const revealed = contact.revealed;
+  // Contact fields are editable only once revealed, and only with STU_CONTACT edit.
+  const contactEditable = !!revealed && contact.access.edit;
 
   const [personal, setPersonal] = useState({
-    firstName: "", lastName: "", middleName: "", gender: "",
-    dateOfBirth: "", phone: "", email: "", rollNumber: "", nationality: "",
-    address: { line1: "", city: "", state: "", pincode: "", country: "" },
+    firstName: "", lastName: "", middleName: "", gender: "", rollNumber: "", nationality: "",
+  });
+  const [personalContact, setPersonalContact] = useState({
+    dateOfBirth: "", phone: "", email: "", address: { ...emptyAddress },
   });
 
   const [parents, setParents] = useState({
@@ -232,17 +295,23 @@ function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: bo
   });
 
   useEffect(() => {
-    const addr = (student.address as any) ?? {};
     setPersonal({
-      firstName: student.firstName ?? "",
-      lastName:  student.lastName  ?? "",
-      middleName: student.middleName ?? "",
-      gender:    student.gender    ?? "",
-      dateOfBirth: student.dateOfBirth ? new Date(student.dateOfBirth).toISOString().split("T")[0] : "",
-      phone:     student.phone     ?? "",
-      email:     student.email     ?? "",
-      rollNumber: student.rollNumber ?? "",
+      firstName:   student.firstName   ?? "",
+      lastName:    student.lastName    ?? "",
+      middleName:  student.middleName  ?? "",
+      gender:      student.gender      ?? "",
+      rollNumber:  student.rollNumber  ?? "",
       nationality: student.nationality ?? "",
+    });
+  }, [student]);
+
+  useEffect(() => {
+    const c = revealed ?? {};
+    const addr = (c.address as any) ?? {};
+    setPersonalContact({
+      dateOfBirth: c.dateOfBirth ? new Date(c.dateOfBirth).toISOString().split("T")[0] : "",
+      phone: c.phone ?? "",
+      email: c.email ?? "",
       address: {
         line1:   addr.line1   ?? "",
         city:    addr.city    ?? "",
@@ -252,27 +321,29 @@ function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: bo
       },
     });
     setParents({
-      parentName:        student.parentName        ?? "",
-      parentPhone:       student.parentPhone       ?? "",
-      parentEmail:       student.parentEmail       ?? "",
-      parentRelation:    student.parentRelation    ?? "",
-      parentOccupation:  student.parentOccupation  ?? "",
-      motherName:        student.motherName        ?? "",
-      motherPhone:       student.motherPhone       ?? "",
-      motherEmail:       student.motherEmail       ?? "",
-      motherOccupation:  student.motherOccupation  ?? "",
-      communicationContact:      student.communicationContact      ?? "",
-      communicationContactName:  student.communicationContactName  ?? "",
-      communicationContactPhone: student.communicationContactPhone ?? "",
+      parentName:        c.parentName        ?? "",
+      parentPhone:       c.parentPhone       ?? "",
+      parentEmail:       c.parentEmail       ?? "",
+      parentRelation:    c.parentRelation    ?? "",
+      parentOccupation:  c.parentOccupation  ?? "",
+      motherName:        c.motherName        ?? "",
+      motherPhone:       c.motherPhone       ?? "",
+      motherEmail:       c.motherEmail       ?? "",
+      motherOccupation:  c.motherOccupation  ?? "",
+      communicationContact:      c.communicationContact      ?? "",
+      communicationContactName:  c.communicationContactName  ?? "",
+      communicationContactPhone: c.communicationContactPhone ?? "",
     });
-  }, [student]);
+  }, [revealed]);
 
   const updateMut = useMutation({
-    mutationFn: (data: any) => api.patch(`/api/v1/academics/students/${student.id}`, data),
-    onSuccess: () => {
+    mutationFn: (data: any) => api.patch(`/api/v1/academics/students/${student.id}`, data).then(() => data),
+    onSuccess: (data: any) => {
       toast.success("Updated");
       setEditingPersonal(false);
       setEditingParents(false);
+      const saved = Object.fromEntries(Object.entries(data).filter(([k]) => (CONTACT_KEYS as readonly string[]).includes(k)));
+      if (Object.keys(saved).length) contact.merge(saved);
       qc.invalidateQueries({ queryKey: ["student", student.id] });
       onRefetch();
     },
@@ -296,18 +367,38 @@ function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: bo
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
   function setAddr(field: string, val: string) {
-    setPersonal((prev) => ({ ...prev, address: { ...prev.address, [field]: val } }));
+    setPersonalContact((prev) => ({ ...prev, address: { ...prev.address, [field]: val } }));
   }
+
+  function savePersonal() {
+    // Contact fields go only when this person may change them; otherwise the API
+    // would (rightly) refuse the whole save.
+    updateMut.mutate(contactEditable ? { ...personal, ...personalContact } : personal);
+  }
+
+  async function startEditingParents() {
+    if (!revealed && !(await contact.reveal())) return;
+    setEditingParents(true);
+  }
+
+  // A contact field: editable input once revealed, otherwise the masked / hidden value.
+  const cf = (label: string, key: ContactKey, value: string, onChange: (v: string) => void, editing: boolean, extra: Record<string, any> = {}) =>
+    revealed
+      ? <FInput label={label} value={value} onChange={onChange} disabled={!(editing && contactEditable)} {...extra} />
+      : <FInput label={label} value={contactShown(contact, key)} disabled className={extra.className} />;
 
   return (
     <div className="space-y-5">
       {/* Photo + Identity row */}
       <SectionCard title="Personal Details" icon={User} action={
         canEdit && !editingPersonal ? (
-          <button onClick={() => setEditingPersonal(true)}
-            className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
-            <Edit2 className="h-3.5 w-3.5" /> Edit
-          </button>
+          <div className="flex items-center gap-2">
+            <ContactRevealButton ctx={contact} />
+            <button onClick={() => setEditingPersonal(true)}
+              className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
+              <Edit2 className="h-3.5 w-3.5" /> Edit
+            </button>
+          </div>
         ) : canEdit && editingPersonal ? (
           <div className="flex items-center gap-2">
             <button onClick={() => setEditingPersonal(false)}
@@ -315,13 +406,13 @@ function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: bo
               Cancel
             </button>
             <button
-              onClick={() => updateMut.mutate({ ...personal, address: personal.address })}
+              onClick={savePersonal}
               disabled={updateMut.isPending}
               className="flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50">
               <Save className="h-3.5 w-3.5" /> Save
             </button>
           </div>
-        ) : null
+        ) : <ContactRevealButton ctx={contact} />
       }>
           <div className="flex flex-col gap-5 sm:flex-row sm:gap-6">
           {/* Photo */}
@@ -361,32 +452,43 @@ function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: bo
               <option value="FEMALE">Female</option>
               <option value="OTHER">Other</option>
             </FSelect>
-            <FInput label="Date of Birth" value={personal.dateOfBirth} onChange={(v) => setPersonal((p) => ({ ...p, dateOfBirth: v }))} type="date" max="2099-12-31" min="1900-01-01" disabled={!editingPersonal} />
-            <FInput label="Phone"         value={personal.phone}       onChange={(v) => setPersonal((p) => ({ ...p, phone: v }))}       disabled={!editingPersonal} />
-            <FInput label="Email"         value={personal.email}       onChange={(v) => setPersonal((p) => ({ ...p, email: v }))}       type="email" disabled={!editingPersonal} />
+            {cf("Date of Birth", "dateOfBirth", personalContact.dateOfBirth, (v) => setPersonalContact((p) => ({ ...p, dateOfBirth: v })), editingPersonal, { type: "date", max: "2099-12-31", min: "1900-01-01" })}
+            {cf("Phone", "phone", personalContact.phone, (v) => setPersonalContact((p) => ({ ...p, phone: v })), editingPersonal)}
+            {cf("Email", "email", personalContact.email, (v) => setPersonalContact((p) => ({ ...p, email: v })), editingPersonal, { type: "email" })}
             <FInput label="Roll Number"   value={personal.rollNumber}  onChange={(v) => setPersonal((p) => ({ ...p, rollNumber: v }))}  disabled={!editingPersonal} />
             <FInput label="Nationality"   value={personal.nationality} onChange={(v) => setPersonal((p) => ({ ...p, nationality: v }))} disabled={!editingPersonal} />
           </div>
         </div>
+        {editingPersonal && !contactEditable && contact.access.view && (
+          <p className="mt-3 text-xs text-gray-400">
+            {contact.access.edit ? "Click Show to change date of birth, phone, email or address." : "You can view contact details but not change them."}
+          </p>
+        )}
 
         {/* Address sub-section */}
         <div className="mt-5 pt-4 border-t border-gray-50">
           <p className="text-xs font-semibold text-gray-500 mb-3 flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" /> Address</p>
-          <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 md:grid-cols-3">
-            <FInput label="Address Line" value={personal.address.line1}   onChange={(v) => setAddr("line1", v)}   disabled={!editingPersonal} className="sm:col-span-2" />
-            <FInput label="City"         value={personal.address.city}    onChange={(v) => setAddr("city", v)}    disabled={!editingPersonal} />
-            <FInput label="State"        value={personal.address.state}   onChange={(v) => setAddr("state", v)}   disabled={!editingPersonal} />
-            <FInput label="Pincode"      value={personal.address.pincode} onChange={(v) => setAddr("pincode", v)} disabled={!editingPersonal} />
-            <FInput label="Country"      value={personal.address.country} onChange={(v) => setAddr("country", v)} disabled={!editingPersonal} />
-          </div>
+          {revealed ? (
+            <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 md:grid-cols-3">
+              <FInput label="Address Line" value={personalContact.address.line1}   onChange={(v) => setAddr("line1", v)}   disabled={!(editingPersonal && contactEditable)} className="sm:col-span-2" />
+              <FInput label="City"         value={personalContact.address.city}    onChange={(v) => setAddr("city", v)}    disabled={!(editingPersonal && contactEditable)} />
+              <FInput label="State"        value={personalContact.address.state}   onChange={(v) => setAddr("state", v)}   disabled={!(editingPersonal && contactEditable)} />
+              <FInput label="Pincode"      value={personalContact.address.pincode} onChange={(v) => setAddr("pincode", v)} disabled={!(editingPersonal && contactEditable)} />
+              <FInput label="Country"      value={personalContact.address.country} onChange={(v) => setAddr("country", v)} disabled={!(editingPersonal && contactEditable)} />
+            </div>
+          ) : contact.access.view ? (
+            <p className="text-sm text-gray-800 py-2 px-3 bg-gray-50 rounded-lg min-h-[38px]">
+              {contact.masked.address ?? <span className="text-gray-400">—</span>}
+            </p>
+          ) : <ContactRestricted />}
         </div>
       </SectionCard>
 
       {/* Parent / Guardian Details */}
       <SectionCard title="Parent / Guardian Details" icon={Users2} action={
-        canEdit && !editingParents ? (
-          <button onClick={() => setEditingParents(true)}
-            className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors">
+        canEdit && contact.access.edit && !editingParents ? (
+          <button onClick={() => { void startEditingParents(); }} disabled={contact.revealing}
+            className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors disabled:opacity-50">
             <Edit2 className="h-3.5 w-3.5" /> Edit
           </button>
         ) : canEdit && editingParents ? (
@@ -402,49 +504,57 @@ function ProfileTab({ student, canEdit, onRefetch }: { student: any; canEdit: bo
               <Save className="h-3.5 w-3.5" /> Save
             </button>
           </div>
-        ) : null
+        ) : <ContactRevealButton ctx={contact} />
       }>
+        {!contact.access.view ? <ContactRestricted /> : (
+        <>
         {/* Father */}
         <p className="text-xs font-semibold text-gray-500 mb-3">Father / Guardian</p>
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 md:grid-cols-3 mb-5">
-          <FInput label="Name"       value={parents.parentName}       onChange={(v) => setParents((p) => ({ ...p, parentName: v }))}       disabled={!editingParents} />
-          <FInput label="Phone"      value={parents.parentPhone}      onChange={(v) => setParents((p) => ({ ...p, parentPhone: v }))}      disabled={!editingParents} />
-          <FInput label="Email"      value={parents.parentEmail}      onChange={(v) => setParents((p) => ({ ...p, parentEmail: v }))}      disabled={!editingParents} />
-          <FSelect label="Relation"  value={parents.parentRelation}   onChange={(v) => setParents((p) => ({ ...p, parentRelation: v }))}  disabled={!editingParents}>
-            <option value="">Select relation</option>
-            {["Father","Mother","Guardian","Grandparent","Uncle","Aunt","Sibling","Other"].map((r) => (
-              <option key={r} value={r}>{r}</option>
-            ))}
-          </FSelect>
-          <FInput label="Occupation" value={parents.parentOccupation} onChange={(v) => setParents((p) => ({ ...p, parentOccupation: v }))} disabled={!editingParents} />
+          {cf("Name",  "parentName",  parents.parentName,  (v) => setParents((p) => ({ ...p, parentName: v })),  editingParents)}
+          {cf("Phone", "parentPhone", parents.parentPhone, (v) => setParents((p) => ({ ...p, parentPhone: v })), editingParents)}
+          {cf("Email", "parentEmail", parents.parentEmail, (v) => setParents((p) => ({ ...p, parentEmail: v })), editingParents)}
+          {revealed ? (
+            <FSelect label="Relation"  value={parents.parentRelation}   onChange={(v) => setParents((p) => ({ ...p, parentRelation: v }))}  disabled={!editingParents}>
+              <option value="">Select relation</option>
+              {["Father","Mother","Guardian","Grandparent","Uncle","Aunt","Sibling","Other"].map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </FSelect>
+          ) : <FInput label="Relation" value={contactShown(contact, "parentRelation")} disabled />}
+          {cf("Occupation", "parentOccupation", parents.parentOccupation, (v) => setParents((p) => ({ ...p, parentOccupation: v })), editingParents)}
         </div>
 
         {/* Mother */}
         <p className="text-xs font-semibold text-gray-500 mb-3 pt-4 border-t border-gray-50">Mother</p>
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 md:grid-cols-3 mb-5">
-          <FInput label="Name"       value={parents.motherName}       onChange={(v) => setParents((p) => ({ ...p, motherName: v }))}       disabled={!editingParents} />
-          <FInput label="Phone"      value={parents.motherPhone}      onChange={(v) => setParents((p) => ({ ...p, motherPhone: v }))}      disabled={!editingParents} />
-          <FInput label="Email"      value={parents.motherEmail}      onChange={(v) => setParents((p) => ({ ...p, motherEmail: v }))}      disabled={!editingParents} />
-          <FInput label="Occupation" value={parents.motherOccupation} onChange={(v) => setParents((p) => ({ ...p, motherOccupation: v }))} disabled={!editingParents} />
+          {cf("Name",       "motherName",       parents.motherName,       (v) => setParents((p) => ({ ...p, motherName: v })),       editingParents)}
+          {cf("Phone",      "motherPhone",      parents.motherPhone,      (v) => setParents((p) => ({ ...p, motherPhone: v })),      editingParents)}
+          {cf("Email",      "motherEmail",      parents.motherEmail,      (v) => setParents((p) => ({ ...p, motherEmail: v })),      editingParents)}
+          {cf("Occupation", "motherOccupation", parents.motherOccupation, (v) => setParents((p) => ({ ...p, motherOccupation: v })), editingParents)}
         </div>
 
         {/* Communication contact */}
         <p className="text-xs font-semibold text-gray-500 mb-3 pt-4 border-t border-gray-50">Communication Contact</p>
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 md:grid-cols-3">
-          <FSelect label="Contact via" value={parents.communicationContact} onChange={(v) => setParents((p) => ({ ...p, communicationContact: v }))} disabled={!editingParents}>
-            <option value="">Select</option>
-            <option value="FATHER">Father</option>
-            <option value="MOTHER">Mother</option>
-            <option value="BOTH">Both</option>
-            <option value="OTHER">Other</option>
-          </FSelect>
-          {parents.communicationContact === "OTHER" && (
+          {revealed ? (
+            <FSelect label="Contact via" value={parents.communicationContact} onChange={(v) => setParents((p) => ({ ...p, communicationContact: v }))} disabled={!editingParents}>
+              <option value="">Select</option>
+              <option value="FATHER">Father</option>
+              <option value="MOTHER">Mother</option>
+              <option value="BOTH">Both</option>
+              <option value="OTHER">Other</option>
+            </FSelect>
+          ) : <FInput label="Contact via" value={contactShown(contact, "communicationContact")} disabled />}
+          {(revealed ? parents.communicationContact : contact.masked.communicationContact) === "OTHER" && (
             <>
-              <FInput label="Contact Name"  value={parents.communicationContactName}  onChange={(v) => setParents((p) => ({ ...p, communicationContactName: v }))}  disabled={!editingParents} />
-              <FInput label="Contact Phone" value={parents.communicationContactPhone} onChange={(v) => setParents((p) => ({ ...p, communicationContactPhone: v }))} disabled={!editingParents} />
+              {cf("Contact Name",  "communicationContactName",  parents.communicationContactName,  (v) => setParents((p) => ({ ...p, communicationContactName: v })),  editingParents)}
+              {cf("Contact Phone", "communicationContactPhone", parents.communicationContactPhone, (v) => setParents((p) => ({ ...p, communicationContactPhone: v })), editingParents)}
             </>
           )}
         </div>
+        </>
+        )}
       </SectionCard>
     </div>
   );
@@ -2884,7 +2994,9 @@ function AttendanceTab({ student }: { student: any }) {
   );
 }
 
-function LoginTab({ student, canEdit, onRefetch }: { student: any; canEdit: boolean; onRefetch: () => void }) {
+function LoginTab({ student, canEdit, contact, onRefetch }: { student: any; canEdit: boolean; contact: ContactCtx; onRefetch: () => void }) {
+  // Contact values: real once revealed, masked for holders, "Hidden" for everyone else.
+  const cv = (key: ContactKey) => contactShown(contact, key);
   const qc = useQueryClient();
   const [showPassword, setShowPassword] = useState(false);
   const portalUrl = `${(process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000")
@@ -2915,7 +3027,8 @@ function LoginTab({ student, canEdit, onRefetch }: { student: any; canEdit: bool
   return (
     <div className="space-y-5">
       {/* PDF button */}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <ContactRevealButton ctx={contact} />
         <button
           onClick={() => window.print()}
           className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors"
@@ -2931,7 +3044,7 @@ function LoginTab({ student, canEdit, onRefetch }: { student: any; canEdit: bool
             className="text-indigo-600 hover:underline break-all text-xs">{portalUrl}</a>
         </CredRow>
         <CredRow label="Username">
-          <span className="font-mono">{student.email}</span>
+          <span className="font-mono">{cv("email") || <span className="text-gray-300">—</span>}</span>
         </CredRow>
         <CredRow label="Password">
           <div className="flex flex-wrap items-center gap-2">
@@ -2972,29 +3085,29 @@ function LoginTab({ student, canEdit, onRefetch }: { student: any; canEdit: bool
             </span>
           )}
         </CredRow>
-        <CredRow label="Email">{student.email}</CredRow>
+        <CredRow label="Email">{cv("email") || <span className="text-gray-300">—</span>}</CredRow>
       </CredSection>
 
       {/* ── Father / Guardian ────────────────────────────── */}
       <CredSection title="Father / Guardian" icon={Users2}>
         <CredRow label="Name">
-          {student.parentName
-            ? <span className="font-medium">{student.parentName}</span>
+          {cv("parentName")
+            ? <span className="font-medium">{cv("parentName")}</span>
             : <span className="text-gray-300">—</span>}
         </CredRow>
         <CredRow label="Phone">
           <div className="flex flex-wrap items-center gap-2">
-            <span>{student.parentPhone || <span className="text-gray-300">—</span>}</span>
-            {student.parentPhone && comingSoonAction("send sms", <Phone className="h-3 w-3" />)}
+            <span>{cv("parentPhone") || <span className="text-gray-300">—</span>}</span>
+            {contact.revealed?.parentPhone && comingSoonAction("send sms", <Phone className="h-3 w-3" />)}
           </div>
         </CredRow>
         <CredRow label="Email">
           <div className="flex flex-wrap items-center gap-2">
-            <span>{student.parentEmail || <span className="text-gray-300">—</span>}</span>
-            {student.parentEmail && comingSoonAction("send email", <Mail className="h-3 w-3" />)}
+            <span>{cv("parentEmail") || <span className="text-gray-300">—</span>}</span>
+            {contact.revealed?.parentEmail && comingSoonAction("send email", <Mail className="h-3 w-3" />)}
           </div>
         </CredRow>
-        <CredRow label="Relation">{student.parentRelation || <span className="text-gray-300">—</span>}</CredRow>
+        <CredRow label="Relation">{cv("parentRelation") || <span className="text-gray-300">—</span>}</CredRow>
         <CredRow label="Parent portal">
           <span className="text-xs text-gray-400 italic">Coming soon</span>
         </CredRow>
@@ -3003,20 +3116,20 @@ function LoginTab({ student, canEdit, onRefetch }: { student: any; canEdit: bool
       {/* ── Mother ───────────────────────────────────────── */}
       <CredSection title="Mother" icon={Users2}>
         <CredRow label="Name">
-          {student.motherName
-            ? <span className="font-medium">{student.motherName}</span>
+          {cv("motherName")
+            ? <span className="font-medium">{cv("motherName")}</span>
             : <span className="text-gray-300">—</span>}
         </CredRow>
         <CredRow label="Phone">
           <div className="flex flex-wrap items-center gap-2">
-            <span>{student.motherPhone || <span className="text-gray-300">—</span>}</span>
-            {student.motherPhone && comingSoonAction("send sms", <Phone className="h-3 w-3" />)}
+            <span>{cv("motherPhone") || <span className="text-gray-300">—</span>}</span>
+            {contact.revealed?.motherPhone && comingSoonAction("send sms", <Phone className="h-3 w-3" />)}
           </div>
         </CredRow>
         <CredRow label="Email">
           <div className="flex flex-wrap items-center gap-2">
-            <span>{student.motherEmail || <span className="text-gray-300">—</span>}</span>
-            {student.motherEmail && comingSoonAction("send email", <Mail className="h-3 w-3" />)}
+            <span>{cv("motherEmail") || <span className="text-gray-300">—</span>}</span>
+            {contact.revealed?.motherEmail && comingSoonAction("send email", <Mail className="h-3 w-3" />)}
           </div>
         </CredRow>
         <CredRow label="Parent portal">
@@ -3060,6 +3173,32 @@ export default function StudentDetailPage() {
     queryFn: () => api.get(`/api/v1/academics/students/${id}`).then((r) => r.data.data),
     staleTime: 30 * 1000,
   });
+
+  // Revealed contact details: page state only, never the query cache, so they are
+  // gone when the page is left. Shared by the Profile and Login Credentials tabs.
+  const [revealedContact, setRevealedContact] = useState<Record<string, any> | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  useEffect(() => { setRevealedContact(null); }, [id]);
+  const contact: ContactCtx = {
+    access:   data?.contactAccess ?? { view: false, edit: false },
+    masked:   data?.contactMasked ?? {},
+    revealed: revealedContact,
+    revealing,
+    reveal: async () => {
+      setRevealing(true);
+      try {
+        const r = await api.get(`/api/v1/academics/students/${id}/contact`);
+        setRevealedContact(r.data.data);
+        return r.data.data;
+      } catch (e: any) {
+        toast.error(e.response?.data?.error ?? "Could not show contact details");
+        return null;
+      } finally {
+        setRevealing(false);
+      }
+    },
+    merge: (patch) => setRevealedContact((cur) => (cur ? { ...cur, ...patch } : cur)),
+  };
 
   const archiveMut = useMutation({
     mutationFn: () => api.patch(`/api/v1/academics/students/${id}/archive`, {}),
@@ -3170,7 +3309,7 @@ export default function StudentDetailPage() {
       {/* ── Tab Content ────────────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
         <div className="max-w-5xl mx-auto">
-          {tab === "profile"     && <ProfileTab   student={student} canEdit={canEdit} onRefetch={refetch} />}
+          {tab === "profile"     && <ProfileTab   student={student} canEdit={canEdit} contact={contact} onRefetch={refetch} />}
           {tab === "admission"   && <AdmissionTab student={student} canEdit={canEdit} fees={{ ...fees, view: fees.view && !student.feesHidden }} onRefetch={refetch} />}
           {tab === "batch"       && <BatchTab     student={student} canEdit={canEdit} onRefetch={refetch} />}
           {tab === "attendance"  && <AttendanceTab student={student} />}
@@ -3180,7 +3319,7 @@ export default function StudentDetailPage() {
           {tab === "noticeboard" && <NoticeBoardTab />}
           {tab === "documents"   && <ComingSoon label="Documents"    icon={FolderOpen}     />}
           {tab === "assistance"  && <ComingSoon label="Assistance"   icon={LifeBuoy}       />}
-          {tab === "login"       && <LoginTab    student={student} canEdit={canEdit} onRefetch={refetch} />}
+          {tab === "login"       && <LoginTab    student={student} canEdit={canEdit} contact={contact} onRefetch={refetch} />}
         </div>
       </div>
     </div>

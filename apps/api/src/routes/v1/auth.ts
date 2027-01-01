@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { authenticate } from "../../middleware/authenticate.js";
 import { z } from "zod";
 import { prisma } from "@cadb/db";
 import { verifyPassword, hashPassword } from "../../utils/password.js";
@@ -202,10 +203,7 @@ export async function authRoutes(fastify: FastifyInstance) {
   });
 
   // Change own password (authenticated)
-  fastify.post("/change-password", async (request, reply) => {
-    try { await request.jwtVerify(); } catch {
-      return reply.status(401).send({ success: false, error: "Unauthorized", statusCode: 401 });
-    }
+  fastify.post("/change-password", { preHandler: authenticate }, async (request, reply) => {
     const user = request.user as JwtPayload;
     const body = request.body as { currentPassword?: string; newPassword?: string };
 
@@ -236,10 +234,7 @@ export async function authRoutes(fastify: FastifyInstance) {
   });
 
   // Admin reset password for any employee
-  fastify.post("/reset-password/:employeeId", async (request, reply) => {
-    try { await request.jwtVerify(); } catch {
-      return reply.status(401).send({ success: false, error: "Unauthorized", statusCode: 401 });
-    }
+  fastify.post("/reset-password/:employeeId", { preHandler: authenticate }, async (request, reply) => {
     const actor = request.user as JwtPayload;
     if (actor.role !== "SUPER_ADMIN" && actor.role !== "HR_ADMIN") {
       return reply.status(403).send({ success: false, error: "Forbidden", statusCode: 403 });
