@@ -663,26 +663,57 @@ const personalEditSchema = z.object({
   emergencyContactName: z.string().optional().or(z.literal("")),
   emergencyContactPhone: z.string().optional().or(z.literal("")),
   emergencyRelation: z.string().optional().or(z.literal("")),
+  // Identity details — editable only by HR (EMP_PROFILE edit); see identityEditSchema.
+  firstName: z.string().optional(),
+  middleName: z.string().optional(),
+  lastName: z.string().optional(),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional().or(z.literal("")),
+  dateOfBirth: z.string().optional(),
+  nationality: z.string().optional(),
+});
+
+/** The same form when the viewer may change identity details: names and nationality can't be blank. */
+const identityEditSchema = personalEditSchema.extend({
+  firstName: z.string().trim().min(1, "First name is required").max(100),
+  lastName: z.string().trim().min(1, "Last name is required").max(100),
+  nationality: z.string().trim().min(1, "Nationality is required").max(60),
+  dateOfBirth: z.string()
+    .refine((v) => v === "" || (/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= "1900-01-01" && new Date(v) <= new Date()), "Enter a real date of birth")
+    .optional(),
 });
 
 type PersonalEditForm = z.infer<typeof personalEditSchema>;
+
+const IDENTITY_KEYS = ["firstName", "middleName", "lastName", "gender", "dateOfBirth", "nationality"] as const;
 
 function EditPersonalForm({
   emp,
   employeeId,
   onClose,
+  canEditIdentity = false,
 }: {
   emp: any;
   employeeId: string;
   onClose: () => void;
+  /** HR / Super Admin: name, gender, date of birth and nationality become editable. */
+  canEditIdentity?: boolean;
 }) {
   const qc = useQueryClient();
   const addr = emp.currentAddress as any ?? {};
   const perm = emp.permanentAddress as any;
+  const identityDefaults = {
+    firstName: emp.firstName ?? "",
+    middleName: emp.middleName ?? "",
+    lastName: emp.lastName ?? "",
+    gender: emp.gender ?? "",
+    dateOfBirth: emp.dateOfBirth ? String(emp.dateOfBirth).split("T")[0] : "",
+    nationality: emp.nationality ?? "",
+  };
 
   const { register, handleSubmit, formState: { errors } } = useForm<PersonalEditForm>({
-    resolver: zodResolver(personalEditSchema),
+    resolver: zodResolver(canEditIdentity ? identityEditSchema : personalEditSchema),
     defaultValues: {
+      ...identityDefaults,
       panEncrypted: "",
       aadhaarEncrypted: "",
       uanNumber: emp.uanNumber ?? "",
@@ -742,6 +773,13 @@ function EditPersonalForm({
       if (!payload.emergencyContactName) delete payload.emergencyContactName;
       if (!payload.emergencyContactPhone) delete payload.emergencyContactPhone;
       if (!payload.emergencyRelation) delete payload.emergencyRelation;
+      // Identity details go only when this viewer may change them, and only the
+      // ones that actually changed, so the audit log names exactly what moved.
+      for (const k of IDENTITY_KEYS) {
+        const next = (payload[k] ?? "").trim();
+        if (!canEditIdentity || next === identityDefaults[k]) delete payload[k];
+        else payload[k] = next || null;
+      }
       return api.patch(`/api/v1/employees/${employeeId}`, payload);
     },
     onSuccess: () => {
@@ -840,20 +878,45 @@ function EditPersonalForm({
   return (
     <form onSubmit={handleSubmit((d) => mutation.mutate(d), onInvalid)} className="space-y-6">
 
-      {/* Personal Information — mirrors view layout: 3-col, read-only for admin-managed fields */}
+      {/* Personal Information — mirrors view layout: 3-col. Name, gender, date of birth and
+          nationality must match ID documents, so only HR (EMP_PROFILE edit) can change them. */}
+      {!canEditIdentity && (
+        <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+          Name, gender, date of birth and nationality are managed by HR. Contact HR to correct them.
+        </p>
+      )}
       <ESection title="Personal Information" first>
-        <ReadField label="First Name" value={emp.firstName} />
-        <ReadField label="Middle Name" value={emp.middleName} />
-        <ReadField label="Last Name" value={emp.lastName} />
-        <ReadField label="Gender" value={emp.gender} />
-        <ReadField label="Date of Birth" value={emp.dateOfBirth ? emp.dateOfBirth.split("T")[0] : null} />
+        {canEditIdentity ? (
+          <>
+            <div><FInput label="First Name *" maxLength={100} {...register("firstName")} /><ErrMsg err={errors.firstName} /></div>
+            <FInput label="Middle Name" maxLength={100} {...register("middleName")} />
+            <div><FInput label="Last Name *" maxLength={100} {...register("lastName")} /><ErrMsg err={errors.lastName} /></div>
+            <FSelect label="Gender" {...register("gender")}>
+              <option value="">— Not specified —</option>
+              <option value="MALE">MALE</option>
+              <option value="FEMALE">FEMALE</option>
+              <option value="OTHER">OTHER</option>
+            </FSelect>
+            <div><FInput label="Date of Birth" type="date" min="1900-01-01" max={new Date().toISOString().slice(0, 10)} {...register("dateOfBirth")} /><ErrMsg err={errors.dateOfBirth} /></div>
+          </>
+        ) : (
+          <>
+            <ReadField label="First Name" value={emp.firstName} />
+            <ReadField label="Middle Name" value={emp.middleName} />
+            <ReadField label="Last Name" value={emp.lastName} />
+            <ReadField label="Gender" value={emp.gender} />
+            <ReadField label="Date of Birth" value={emp.dateOfBirth ? emp.dateOfBirth.split("T")[0] : null} />
+          </>
+        )}
         <FSelect label="Marital Status" {...register("maritalStatus")}>
           <option value="">— Not specified —</option>
           {["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"].map((v) => (
             <option key={v} value={v}>{v}</option>
           ))}
         </FSelect>
-        <ReadField label="Nationality" value={emp.nationality} />
+        {canEditIdentity
+          ? <div><FInput label="Nationality *" maxLength={60} {...register("nationality")} /><ErrMsg err={errors.nationality} /></div>
+          : <ReadField label="Nationality" value={emp.nationality} />}
         <FSelect label="Blood Group" {...register("bloodGroup")}>
           <option value="">— Not specified —</option>
           {["A_POS", "A_NEG", "B_POS", "B_NEG", "AB_POS", "AB_NEG", "O_POS", "O_NEG"].map((v) => (
@@ -4308,7 +4371,7 @@ export default function EmployeeDetailPage() {
         {activeTab === "personal" && (
           <>
             {editingPersonal ? (
-              <EditPersonalForm emp={emp} employeeId={id} onClose={() => setEditingPersonal(false)} />
+              <EditPersonalForm emp={emp} employeeId={id} onClose={() => setEditingPersonal(false)} canEditIdentity={isSA || adminCanEdit("EMP_PROFILE")} />
             ) : (
             <div className="space-y-6">
               {/* Header row */}
