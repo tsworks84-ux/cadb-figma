@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -202,7 +202,7 @@ function MeetingBody({
               <p className="mb-2 text-xs text-gray-500">You see the action items you&apos;re on.</p>
             )}
             {meeting.items.length > 0 && (
-              <TaskList tasks={meeting.items} onOpen={onOpenTask} grouped={false} hideMeeting />
+              <TaskList tasks={meeting.items} onOpen={onOpenTask} grouped={false} hideMeeting showEdit={meeting.access === "MANAGE"} />
             )}
             {meeting.items.length === 0 && !meeting.can.addItems && (
               <p className="rounded-lg border border-dashed border-gray-200 py-6 text-center text-sm text-gray-500">No action items for you.</p>
@@ -339,6 +339,12 @@ function ActionItemForm({ meeting }: { meeting: LoopMeetingDetail }) {
   const [assigneeIds, setAssignees] = useState<string[]>([]);
   const [dueDate, setDueDate] = useState("");
   const [priority, setPriority] = useState<LoopPriority>("MEDIUM");
+  const titleRef = useRef<HTMLInputElement>(null);
+  // Which button sent the form: "Save" closes it, "Save & add another" keeps it open for the next item.
+  const another = useRef(false);
+
+  const reset = () => { setTitle(""); setAssignees([]); setDueDate(""); setPriority("MEDIUM"); };
+  const cancel = () => { reset(); setOpen(false); };
 
   // People in the meeting first — action items usually go to them.
   const ordered = useMemo(() => {
@@ -352,15 +358,19 @@ function ActionItemForm({ meeting }: { meeting: LoopMeetingDetail }) {
         title: title.trim(), assigneeIds, dueDate: joinDue(dueDate, ""), priority,
       }),
     onSuccess: () => {
-      toast.success("Action item added");
+      toast.success("Action item saved");
       invalidate();
-      setTitle(""); setAssignees([]); setDueDate(""); setPriority("MEDIUM");
+      reset();
+      if (another.current) titleRef.current?.focus();
+      else setOpen(false);
     },
     onError: (err) => toast.error(apiError(err, "Could not add the action item")),
   });
 
-  const submit = (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    another.current = submitter?.value === "another";
     if (!title.trim()) { toast.error("What needs to be done?"); return; }
     if (assigneeIds.length === 0) { toast.error("Pick who will do it"); return; }
     add.mutate();
@@ -372,14 +382,14 @@ function ActionItemForm({ meeting }: { meeting: LoopMeetingDetail }) {
         onClick={() => setOpen(true)}
         className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-600 hover:border-[#2C3E7C] hover:text-[#2C3E7C]"
       >
-        <Plus size={15} /> Add action item
+        <Plus size={15} /> {meeting.items.length ? "Add another action item" : "Add action item"}
       </button>
     );
   }
 
   return (
     <form onSubmit={submit} className="mt-2 space-y-2.5 rounded-lg border border-gray-200 bg-gray-50/60 p-3">
-      <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="What needs to be done?" className={inputCls} />
+      <input ref={titleRef} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="What needs to be done?" className={inputCls} />
       <PeoplePicker people={ordered} value={assigneeIds} onChange={setAssignees} placeholder="Who will do it?" />
       <div className="grid grid-cols-2 gap-2">
         <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} aria-label="Due date" />
@@ -390,10 +400,18 @@ function ActionItemForm({ meeting }: { meeting: LoopMeetingDetail }) {
       <p className="text-xs text-gray-500">
         Owned by {personName(meeting.organizer)} as the organiser. Assignees get it in My work with the usual reminders.
       </p>
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={() => setOpen(false)} className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Done</button>
-        <button type="submit" disabled={add.isPending} className="rounded-md px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60" style={{ backgroundColor: BRAND }}>
-          {add.isPending ? "Adding…" : "Add"}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={cancel} className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+        <button
+          type="submit"
+          value="another"
+          disabled={add.isPending}
+          className="inline-flex items-center gap-1 rounded-md border border-[#2C3E7C] bg-white px-3 py-1.5 text-xs font-medium text-[#2C3E7C] hover:bg-[#2C3E7C]/5 disabled:opacity-60"
+        >
+          <Plus size={13} /> Save &amp; add another
+        </button>
+        <button type="submit" value="save" disabled={add.isPending} className="rounded-md px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60" style={{ backgroundColor: BRAND }}>
+          {add.isPending ? "Saving…" : "Save"}
         </button>
       </div>
     </form>
