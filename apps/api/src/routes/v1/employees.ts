@@ -8,7 +8,7 @@ import type { JwtPayload } from "@cadb/types";
 import { randomUUID } from "crypto";
 import { uploadFile } from "../../utils/s3.js";
 import { computeAccrued, computeCarryForward, lopDaysInMonth, roundDays, IN_FORCE_LEAVE_STATUSES } from "../../utils/leave.js";
-import { hasAnyPermission, ACADEMICS_MODULES, roleHoldsSuperAdminGrantedAccess, SUPER_ADMIN_GRANT_ERROR } from "../../utils/permissions.js";
+import { hasPermission, hasAnyPermission, ACADEMICS_MODULES, roleHoldsSuperAdminGrantedAccess, SUPER_ADMIN_GRANT_ERROR } from "../../utils/permissions.js";
 import { canReachEmployee, assertEmployeeRecord } from "../../utils/employeeAccess.js";
 import { WORKING_STATUSES, ARCHIVED_STATUSES } from "../../utils/staffStatus.js";
 import { createWriteStream, mkdirSync } from "fs";
@@ -122,6 +122,28 @@ function profileCompleteness(emp: Record<string, unknown>) {
 // Returns false (and sends 403) if the requester cannot reach the target employee.
 // The rule itself (SA/HR: all; DEPT_HEAD: headed depts; custom role: its dept list;
 // EMPLOYEE: self) lives in utils/employeeAccess.ts so the document and bank routes share it.
+/** Identity details: set on New Employee, afterwards changed only by HR (EMP_PROFILE edit). */
+const IDENTITY_FIELDS = ["firstName", "middleName", "lastName", "gender", "dateOfBirth", "nationality"] as const;
+const IDENTITY_LABEL: Record<(typeof IDENTITY_FIELDS)[number], string> = {
+  firstName: "First name", middleName: "Middle name", lastName: "Last name",
+  gender: "Gender", dateOfBirth: "Date of birth", nationality: "Nationality",
+};
+const blankToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
+const identitySchema = z.object({
+  firstName: z.string().trim().min(1, "First name can't be empty").max(100).optional(),
+  lastName: z.string().trim().min(1, "Last name can't be empty").max(100).optional(),
+  middleName: z.preprocess(blankToNull, z.string().trim().max(100).nullable()).optional(),
+  gender: z.preprocess(blankToNull, z.enum(["MALE", "FEMALE", "OTHER"]).nullable()).optional(),
+  dateOfBirth: z.preprocess(
+    blankToNull,
+    z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Date of birth must be a date (YYYY-MM-DD)")
+      .transform((v) => new Date(`${v.slice(0, 10)}T00:00:00.000Z`))
+      .refine((d) => !isNaN(d.getTime()) && d.getUTCFullYear() >= 1900 && d.getTime() <= Date.now(), "Date of birth must be a real date in the past")
+      .nullable(),
+  ).optional(),
+  nationality: z.string().trim().min(1, "Nationality can't be empty").max(60).optional(),
+});
+
 async function assertCanAccess(
   user: JwtPayload,
   targetId: string,
@@ -714,11 +736,13 @@ export async function employeeRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ success: false, error: "Employee not found", statusCode: 404 });
     }
 
-    // Employees can only update limited fields
+    // Employees can only update limited fields. Identity details (name, gender,
+    // date of birth, nationality) are not among them: they have to match Aadhaar,
+    // PAN and payroll, so only HR changes them (see IDENTITY_FIELDS below).
     const allowedForEmployee = [
       "personalPhone", "officialPhone", "personalEmail",
       "whatsappNumber", "whatsappOptIn",
-      "dateOfBirth", "gender", "maritalStatus", "bloodGroup", "religion", "nationality",
+      "maritalStatus", "bloodGroup", "religion",
       "currentAddress", "permanentAddress",
       "emergencyContactName", "emergencyContactPhone", "emergencyRelation",
       "panEncrypted", "aadhaarEncrypted", "uanNumber",
@@ -735,6 +759,28 @@ export async function employeeRoutes(fastify: FastifyInstance) {
       delete updateData.employeeCode; // always auto-generated, never editable
       if (user.role !== "SUPER_ADMIN") {
         delete updateData.role;
+      }
+    }
+
+    // Identity details: only someone who may edit employee profiles (Super Admin,
+    // or a role granted EMP_PROFILE edit — HR by default) may change them, on any
+    // record including their own.
+    const identityChanges: string[] = [];
+    if (IDENTITY_FIELDS.some((k) => updateData[k] !== undefined)) {
+      if (!(await hasPermission(user, "EMP_PROFILE", "canEdit"))) {
+        return reply.status(403).send({ success: false, error: "Name, gender, date of birth and nationality are managed by HR. Ask HR to correct them.", statusCode: 403 });
+      }
+      const parsed = identitySchema.safeParse(Object.fromEntries(IDENTITY_FIELDS.filter((k) => updateData[k] !== undefined).map((k) => [k, updateData[k]])));
+      if (!parsed.success) {
+        return reply.status(400).send({ success: false, error: parsed.error.issues[0]?.message ?? "Invalid identity details", statusCode: 400 });
+      }
+      for (const k of IDENTITY_FIELDS) {
+        if (!(k in parsed.data)) continue;
+        const next = (parsed.data as Record<string, unknown>)[k];
+        updateData[k] = next;
+        const before = (existing as Record<string, unknown>)[k];
+        const show = (v: unknown) => v instanceof Date ? v.toISOString().slice(0, 10) : (v == null || v === "" ? "—" : String(v));
+        if (show(before) !== show(next)) identityChanges.push(`${IDENTITY_LABEL[k]}: ${show(before)} → ${show(next)}`);
       }
     }
 
@@ -794,6 +840,7 @@ export async function employeeRoutes(fastify: FastifyInstance) {
         action: "UPDATE",
         entity: "Employee",
         entityId: id,
+        summary: identityChanges.length ? `Identity details changed — ${identityChanges.join("; ")}` : undefined,
         oldValues: existing as any,
         newValues: updateData as any,
       },

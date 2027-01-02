@@ -131,6 +131,12 @@ Self never counts: nobody supervises or approves themselves, even as a departmen
 Employee profile access (`assertCanAccess` in `employees.ts`) combines role, department scope of custom
 roles, and the reporting line; your own profile is always reachable.
 
+**Identity details** — first / middle / last name, gender, date of birth, nationality — are set on New Employee
+and afterwards changed **only** by the Super Admin or a role with `EMP_PROFILE` edit (HR Admin by default), on
+any record including their own (`IDENTITY_FIELDS` in `employees.ts`; 403 otherwise). They must match Aadhaar,
+PAN and payroll, so employees cannot change them on their own profile (the API drops them silently from an
+`EMPLOYEE` self-update). Each change is audit-logged with a "Identity details changed — …" summary.
+
 ---
 
 ### 3.1 Loop (tasks) — visibility by involvement
