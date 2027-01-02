@@ -204,6 +204,7 @@ export function PeoplePicker({
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const chosen = value.map((id) => byId.get(id)).filter(Boolean) as Person[];
 
@@ -226,12 +227,14 @@ export function PeoplePicker({
 
   return (
     <div ref={box} className="relative">
-      <div className="flex min-h-[40px] flex-wrap items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-within:border-[#2C3E7C] focus-within:ring-1 focus-within:ring-[#2C3E7C]">
+      <div
+        onClick={() => { input.current?.focus(); setOpen(true); }}
+        className="flex min-h-[40px] cursor-text flex-wrap items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-within:border-[#2C3E7C] focus-within:ring-1 focus-within:ring-[#2C3E7C]">
         {chosen.map((p) => (
           <span key={p.id} className="inline-flex items-center gap-1 rounded-full bg-[#2C3E7C]/10 py-0.5 pl-0.5 pr-1.5 text-xs font-medium text-[#2C3E7C]">
             <Avatar person={p} size={18} />
             {personName(p)}
-            <button type="button" onClick={() => toggle(p.id)} className="ml-0.5 rounded-full p-0.5 hover:bg-[#2C3E7C]/20 active:bg-[#2C3E7C]/30" aria-label={`Remove ${personName(p)}`}>
+            <button type="button" onClick={(e) => { e.stopPropagation(); toggle(p.id); }} className="ml-0.5 rounded-full p-0.5 hover:bg-[#2C3E7C]/20 active:bg-[#2C3E7C]/30" aria-label={`Remove ${personName(p)}`}>
               <X size={11} />
             </button>
           </span>
@@ -239,12 +242,13 @@ export function PeoplePicker({
         <div className="flex min-w-[8rem] flex-1 items-center gap-1">
           <Search size={14} className="shrink-0 text-gray-400" />
           <input
+            ref={input}
             value={q}
             autoFocus={autoFocus}
             onChange={(e) => { setQ(e.target.value); setOpen(true); }}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") { e.preventDefault(); if (matches[0]) { toggle(matches[0].id); setQ(""); } }
+              if (e.key === "Enter") { e.preventDefault(); if (matches[0]) { toggle(matches[0].id); setQ(""); setOpen(false); } }
               if (e.key === "Backspace" && !q && value.length) onChange(value.slice(0, -1));
               if (e.key === "Escape") setOpen(false);
             }}
@@ -263,7 +267,9 @@ export function PeoplePicker({
                 key={p.id}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => { toggle(p.id); setQ(""); }}
+                // Close after a pick so the list doesn't sit over the rest of the form;
+                // clicking the box again opens it for another person.
+                onClick={() => { toggle(p.id); setQ(""); setOpen(false); }}
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-gray-50 active:bg-gray-100"
               >
                 <Avatar person={p} size={26} />

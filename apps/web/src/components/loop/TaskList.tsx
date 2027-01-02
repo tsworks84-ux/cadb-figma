@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarDays, CheckCircle2, ChevronDown, Circle, Lock, MessageSquare, Paperclip } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, Circle, Lock, MessageSquare, Paperclip, Pencil } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { apiError, useInvalidateLoop, type LoopTaskRow } from "./api";
@@ -28,7 +28,7 @@ function groupOf(t: LoopTaskRow): GroupKey {
 }
 
 export function TaskList({
-  tasks, onOpen, grouped = true, showOwner = false, emptyText = "Nothing here.", hideMeeting = false,
+  tasks, onOpen, grouped = true, showOwner = false, emptyText = "Nothing here.", hideMeeting = false, showEdit = false,
 }: {
   tasks: LoopTaskRow[];
   onOpen: (id: string) => void;
@@ -37,6 +37,8 @@ export function TaskList({
   emptyText?: string;
   /** Inside a meeting, every row is from that meeting — don't repeat it. */
   hideMeeting?: boolean;
+  /** Show an explicit edit button on each row (it opens the task, where the editing happens). */
+  showEdit?: boolean;
 }) {
   if (tasks.length === 0) {
     return <div className="rounded-lg border border-dashed border-gray-200 bg-white py-12 text-center text-sm text-gray-500">{emptyText}</div>;
@@ -44,7 +46,7 @@ export function TaskList({
   if (!grouped) {
     return (
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-        {tasks.map((t) => <Row key={t.id} task={t} onOpen={onOpen} showOwner={showOwner} hideMeeting={hideMeeting} />)}
+        {tasks.map((t) => <Row key={t.id} task={t} onOpen={onOpen} showOwner={showOwner} hideMeeting={hideMeeting} showEdit={showEdit} />)}
       </div>
     );
   }
@@ -74,7 +76,9 @@ function Group({ label, tone, tasks, onOpen, showOwner }: { label: string; tone:
   );
 }
 
-function Row({ task, onOpen, showOwner, hideMeeting = false }: { task: LoopTaskRow; onOpen: (id: string) => void; showOwner: boolean; hideMeeting?: boolean }) {
+function Row({
+  task, onOpen, showOwner, hideMeeting = false, showEdit = false,
+}: { task: LoopTaskRow; onOpen: (id: string) => void; showOwner: boolean; hideMeeting?: boolean; showEdit?: boolean }) {
   const myId = useAuthStore((s) => s.user?.id);
   const invalidate = useInvalidateLoop();
   const canTick = !!myId && (task.owner.id === myId || task.assignees.some((a) => a.id === myId));
@@ -126,6 +130,16 @@ function Row({ task, onOpen, showOwner, hideMeeting = false }: { task: LoopTaskR
         <div className="mt-0.5 shrink-0">
           <AvatarStack people={task.assignees} size={24} />
         </div>
+      )}
+      {showEdit && (
+        <button
+          onClick={() => onOpen(task.id)}
+          className="-mr-1 shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-[#2C3E7C]/10 hover:text-[#2C3E7C]"
+          aria-label={`Edit ${task.title}`}
+          title="Edit"
+        >
+          <Pencil size={15} />
+        </button>
       )}
     </div>
   );
